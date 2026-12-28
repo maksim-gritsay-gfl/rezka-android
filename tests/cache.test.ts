@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ContentSource } from '../src/core/source';
-import { defaults } from '../src/core/store';
-import type { Item } from '../src/core/types';
+import { defaults } from '../src/stores/store';
+import type { Item } from '../src/core/types/types.ts';
 import { collectionCount, sortCollections } from '../src/core/collections';
 
 const catalogueHTML = '<div class="b-content__inline_item" data-id="42" data-url="/films/42-a-film.html"><div class="b-content__inline_item-link"><a>A film</a><div>2025, США, Драма</div></div></div>';

@@ -3,7 +3,7 @@ import { pivotOffset, rowNeighbor } from '../src/core/focus';
 import { categoryArtworkAsset, categoryPaths, categorySlug, genreArtwork, uniqueCategories } from '../src/core/categories';
 import { demoCategories } from '../src/core/demo';
 import { ContentSource } from '../src/core/source';
-import { loadState } from '../src/core/store';
+import { loadState } from '../src/stores/store';
 describe('TV navigation boundaries',()=>{
   it('wraps within a shelf and preserves nonwrapping navigation boundaries',()=>{
     expect(rowNeighbor(['film-a','film-b','film-c'],'film-c','right')).toBe('film-a');

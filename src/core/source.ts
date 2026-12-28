@@ -1,10 +1,13 @@
+import type { WebsiteEntry } from './continueWatching';
+import { playbackTranslator } from './rezkaProgress';
 import { t } from './i18n';
-import type { Catalogue, Collection, Item, Selection, Settings, Source } from './types';
+import type { Catalogue, Collection, DetailOptions, Item, Selection, Settings, Source, TitleDetails } from './types/types.ts';
 import { VerificationRequired, isChallenge } from './challenge';
-import { isNative, TV } from './native';
+import { isNative, TV } from './plugins/native';
 import { demoCategories, demoItems } from './demo';
 import { categoryRoot, categorySlug } from './categories';
 import { HTTPFailure, InvalidCatalogue, MirrorManager } from './mirrors';
+import { rezkaAccount } from './rezkaAccount';
 import { VerificationCoordinator } from './verification';
 export { normalizeMirror } from './mirrors';
 const verification=new VerificationCoordinator();
@@ -17,7 +20,7 @@ export class ContentSource {
   private mirrors:MirrorManager;
   private catalogueCache=new Map<string,{time:number;value:Promise<Catalogue>}>();
   private searchCache=new Map<string,{time:number;value:Promise<Catalogue>}>();
-  private detailCache=new Map<string,Promise<Item>>();
+  private detailCache=new Map<string,Promise<TitleDetails>>();
   private collectionIndexPending?:Promise<Collection[]>;
   constructor(public settings:Settings, public onMirror?:(url:string)=>void) {
     this.mirrors=new MirrorManager((...args)=>this.request(...args),()=>this.settings.mirror,url=>{this.settings={...this.settings,mirror:url};this.onMirror?.(url);});
@@ -25,7 +28,9 @@ export class ContentSource {
   async request(url: string, form?: Record<string,string>, referer?: string, timeout=18000) {
     const method=form?'POST':'GET',body=form?new URLSearchParams(form).toString():undefined;
     const options={url,method,body,referer,timeout};
-    const response=isNative?await verification.request(options,options=>TV.request(options),(url,request)=>TV.verify({url,request}),isChallenge):await fetch(`/api/rezka?url=${encodeURIComponent(url)}`,{method,body,headers:{...(form?{'Content-Type':'application/x-www-form-urlencoded'}:{}),...(referer?{'X-Rezka-Referer':referer}:{}),'X-Rezka-Timeout':String(timeout)},signal:AbortSignal.timeout(timeout+1000)}).then(async r=>({text:await r.text(),status:r.status,url:r.headers.get('X-Rezka-URL')||url}));
+    // History refreshes must never launch a verification activity over playback.
+    const background = !form && new URL(url).pathname === '/continue/';
+    const response=isNative?background?await TV.request(options):await verification.request(options,options=>TV.request(options),(url,request)=>TV.verify({url,request}),isChallenge):await fetch(`/api/rezka?url=${encodeURIComponent(url)}`,{method,body,headers:{...(form?{'Content-Type':'application/x-www-form-urlencoded'}:{}),...(referer?{'X-Rezka-Referer':referer}:{}),'X-Rezka-Timeout':String(timeout)},signal:AbortSignal.timeout(timeout+1000)}).then(async r=>({text:await r.text(),status:r.status,url:r.headers.get('X-Rezka-URL')||url}));
     if(isChallenge(response.text))throw new VerificationRequired(response.url);
     if(response.status<200||response.status>=300)throw new HTTPFailure(response.status);
     return response;
@@ -34,19 +39,51 @@ export class ContentSource {
   async withMirror<T>(operation:(base:string)=>Promise<T>):Promise<T> {
     return this.mirrors.run(operation);
   }
+  async continueWatching(onSignedIn?:()=>void): Promise<WebsiteEntry[]> {
+    const {mode, mirror} = this.settings;
+    // Private history belongs only to the selected mirror. Do not fail over.
+    if (mode !== 'live' || !await rezkaAccount(mirror)) return [];
+    onSignedIn?.();
+    const client = await import('./rezka');
+    return client.continueList(this.request.bind(this), mirror);
+  }
   async catalogue(path?: string,page=1,filter?:string):Promise<Catalogue> {
     if(this.settings.mode==='demo'){const root=path?categoryRoot(path):'',slug=path?categorySlug(path):'',genre=slug&&slug!==root?slug.replaceAll('-',' '):'';return {items:demoItems.filter(i=>(!root||i.kind===({films:'movie',series:'series',cartoons:'animation',animation:'anime'} as Record<string,string>)[root])&&(!genre||i.genre.toLowerCase()===genre)),hasNext:false,categories:demoCategories};}
     const key=`${path||''}:${page}:${filter||''}`,cached=this.catalogueCache.get(key);if(cached&&Date.now()-cached.time<60000){this.catalogueCache.delete(key);this.catalogueCache.set(key,cached);return cached.value;}
-    const value=this.withMirror(async base=>{const url=catalogueURL(path?this.rebase(path,base):base,page,filter);const r=await this.request(url);const {parseCatalogue}=await import('./parser');const data=parseCatalogue(r.text,r.url,page);if(!data.items.length&&page===1)throw new InvalidCatalogue('The catalogue could not be read. Choose another mirror.');return data;});this.catalogueCache.set(key,{time:Date.now(),value});while(this.catalogueCache.size>80)this.catalogueCache.delete(this.catalogueCache.keys().next().value!);value.catch(()=>{if(this.catalogueCache.get(key)?.value===value)this.catalogueCache.delete(key);});return value;
+    const value=this.withMirror(async base=>{const client=await import('./rezka');
+      const url=catalogueURL(path?this.rebase(path,base):base);
+      const data=await client.catalogue(this.request.bind(this),base,page,{url,filter});
+      if(!data.items.length&&page===1)throw new InvalidCatalogue('The catalogue could not be read. Choose another mirror.');return data;});this.catalogueCache.set(key,{time:Date.now(),value});while(this.catalogueCache.size>80)this.catalogueCache.delete(this.catalogueCache.keys().next().value!);value.catch(()=>{if(this.catalogueCache.get(key)?.value===value)this.catalogueCache.delete(key);});return value;
   }
   async search(query:string,page=1):Promise<Catalogue> {
     if(this.settings.mode==='demo')return {items:demoItems.filter(i=>(i.title+' '+i.genre).toLowerCase().includes(query.toLowerCase())),hasNext:false,categories:[]};
     const term=query.trim(),key=`${term.toLocaleLowerCase('ru-RU')}:${page}`,cached=this.searchCache.get(key);if(cached&&Date.now()-cached.time<60000){this.searchCache.delete(key);this.searchCache.set(key,cached);return cached.value;}
-    const value=this.withMirror(async base=>{const url=new URL('search/',base);url.search=new URLSearchParams({do:'search',subaction:'search',q:term,page:String(page)}).toString();const r=await this.request(url.href);const {parseCatalogue}=await import('./parser');return parseCatalogue(r.text,r.url,page);});this.searchCache.set(key,{time:Date.now(),value});while(this.searchCache.size>40)this.searchCache.delete(this.searchCache.keys().next().value!);value.catch(()=>{if(this.searchCache.get(key)?.value===value)this.searchCache.delete(key);});return value;
+    const value=this.withMirror(async base=>{const client=await import('./rezka');
+      return client.catalogue(this.request.bind(this),base,page,{query:term});
+    });this.searchCache.set(key,{time:Date.now(),value});while(this.searchCache.size>40)this.searchCache.delete(this.searchCache.keys().next().value!);value.catch(()=>{if(this.searchCache.get(key)?.value===value)this.searchCache.delete(key);});return value;
   }
-  async details(item:Item):Promise<Item> {
+  async details(item:Item, options:DetailOptions={}):Promise<TitleDetails> {
     if(!item.page)return item;
-    const key=item.page;let cached=this.detailCache.get(key);if(cached){this.detailCache.delete(key);this.detailCache.set(key,cached);return cached;}cached=this.withMirror(async base=>{const r=await this.request(this.rebase(item.page!,base));const {parseDetails}=await import('./parser');const detail=parseDetails(r.text,r.url,item);if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent('rezka-rating',{detail:{id:detail.id,rating:detail.rating||null}}));return detail;});this.detailCache.set(key,cached);while(this.detailCache.size>100)this.detailCache.delete(this.detailCache.keys().next().value!);cached.catch(()=>{if(this.detailCache.get(key)===cached)this.detailCache.delete(key);});return cached;
+    const key=item.page;
+    const cached=this.detailCache.get(key);
+    if(!options.fresh&&cached){
+      this.detailCache.delete(key);
+      this.detailCache.set(key,cached);
+      return cached;
+    }
+    const pending=this.withMirror(async base=>{
+      const client=await import('./rezka');
+      const detail=await client.details(this.request.bind(this),base,this.rebase(key,base),item);
+      if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent('rezka-rating',{detail:{id:detail.id,rating:detail.rating||null}}));
+      return detail;
+    });
+    // Keep private markers on the fresh response only. Catalogue and rating
+    // lookups share the public metadata without propagating account state.
+    const metadata=pending.then(({episodeMarkers,...detail})=>detail);
+    this.detailCache.set(key,metadata);
+    while(this.detailCache.size>100)this.detailCache.delete(this.detailCache.keys().next().value!);
+    metadata.catch(()=>{if(this.detailCache.get(key)===metadata)this.detailCache.delete(key);});
+    return options.fresh?pending:metadata;
   }
   async rating(item:Item):Promise<string|null>{
     if(item.rating)return item.rating;if(!item.page)return null;
@@ -63,14 +100,14 @@ export class ContentSource {
   }
   async playback(item:Item,selection:Selection):Promise<Source> {
     if(item.stream)return {streams:[{quality:'Original',url:item.stream,alternatives:[]}],subtitles:[],headers:{}};
-    const translators=item.translators?.filter(t=>!t.premium)||[];
-    const translator=selection.translator||translators.find(t=>t.selected)?.id||translators[0]?.id;
+    const translator=playbackTranslator(item,selection);
     if(!translator||item.translators?.find(t=>t.id===translator)?.premium)throw new Error(t('Choose an available translation.'));
     if(item.isSeries&&(!selection.season||!selection.episode))throw new Error(t('Choose a season and episode.'));
     return this.withMirror(async base=>{
-      const data=await this.ajax(base,{id:item.rezkaID||item.id,translator_id:translator,season:selection.season||'1',episode:selection.episode||'1',action:item.isSeries?'get_stream':'get_movie'},item.page!);
-      const {parseStreams,parseSubtitles}=await import('./decoder');
-      return {streams:parseStreams(data.url||''),subtitles:parseSubtitles(data.subtitle||'',data.subtitle_lns||{}),defaultSubtitle:String(data.subtitle_def||''),headers:{Referer:this.rebase(item.page!,base),'User-Agent':'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'}};
+      const client=await import('./rezka');
+      const referer=this.rebase(item.page!,base);
+      const result=await client.playback(this.request.bind(this),base,referer,item,translator,selection);
+      return {...result,headers:{Referer:referer,'User-Agent':'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36'}};
     });
   }
   async collections(page=1) {
@@ -98,7 +135,15 @@ export class ContentSource {
   }
   async comments(item:Item,page=1) {
     if(!item.page)return {comments:[],hasNext:false};
-    return this.withMirror(async base=>{const r=await this.request(new URL(`ajax/get_comments/?t=${Date.now()}`,base).href,{news_id:item.id,cstart:String(page),type:'0',comment_id:'0',skin:'hdrezka'},this.rebase(item.page!,base));let html=r.text;try{const data=JSON.parse(html);if(data.success===false)throw new Error(data.message||t('Comments are unavailable.'));html=(data.comments||data.html||'')+(data.navigation||'');}catch(e){if(!html.trim().startsWith('<'))throw e;}const {parseComments}=await import('./parser');return parseComments(html,base);});
+    return this.withMirror(async base=>{
+      const client=await import('./rezka');
+      return client.comments(this.request.bind(this),base,this.rebase(item.page!,base),item.id,page);
+    });
   }
-  async person(url:string) {return this.withMirror(async base=>{const r=await this.request(this.rebase(url,base));const {parsePerson}=await import('./parser');return parsePerson(r.text,r.url);});}
+  async person(url:string) {
+    return this.withMirror(async base=>{
+      const client=await import('./rezka');
+      return client.person(this.request.bind(this),base,this.rebase(url,base));
+    });
+  }
 }

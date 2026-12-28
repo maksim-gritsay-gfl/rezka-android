@@ -1,4 +1,4 @@
-import type { Item } from './types';
+import type { Item } from './types/types.ts';
 import { previewCategoryLinks } from './categories';
 const film = (id:string,title:string,genre:string,art:string,year:number,kind:Item['kind']='movie'): Item => ({
   id:`preview-${id}`,title,kind,year,genre,synopsis:'A story worth getting lost in. Explore the picture, choose your episode, and settle in for the evening.',poster:`/artwork/${art}.jpg`,backdrop:`/artwork/${art}.jpg`,stream:'/preview.mp4',duration:110,countries:['US'],rating:'8.2',

@@ -1,5 +1,5 @@
-import ru from './locales/ru';
-import uk from './locales/uk';
+import ru from '../locales/ru';
+import uk from '../locales/uk';
 
 /** Languages the interface is translated into. English strings are the keys of the other dictionaries. */
 export type Language = 'en' | 'ru' | 'uk';

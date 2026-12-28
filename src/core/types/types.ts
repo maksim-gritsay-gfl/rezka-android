@@ -1,9 +1,14 @@
+import type { EpisodeMarker } from '../episodeMarkers.ts';
 export type Kind = 'movie' | 'series' | 'animation' | 'anime';
 export interface Link { name: string; url: string; image?: string; year?:string; rating?:string }
 export interface Collection extends Link { count:string }
 export interface Episode { id: string; title: string; season: string }
 export interface Season { id: string; title: string; episodes: Episode[] }
 export interface Translator { id: string; name: string; selected: boolean; premium: boolean }
+export interface ScheduleRow { episode: string; title: string; date: string; seasonId?: string; episodeId?: string }
+export interface EpisodeSchedule { title: string; rows: ScheduleRow[] }
+export interface TitleDetails extends Item { episodeMarkers?: EpisodeMarker[] }
+export interface DetailOptions { fresh?: boolean }
 export interface Item {
   id: string; title: string; originalTitle?: string; kind: Kind; year?: number;
   genre: string; synopsis: string; poster?: string; backdrop?: string; page?: string;
@@ -12,7 +17,7 @@ export interface Item {
   actors?: Link[]; directors?: Link[]; collections?: Link[]; rankings?: Link[];
   information?: Record<string, string>; franchise?: Link[]; franchiseTitle?:string;
   rezkaID?:string; ratings?:{name:string;value:string;url?:string}[];
-  schedule?: { title: string; rows: { episode: string; title: string; date: string }[] }[];
+  schedule?: EpisodeSchedule[];
 }
 export interface Catalogue { items: Item[]; hasNext: boolean; categories: (Link & { kind: Kind })[] }
 export interface Stream { quality: string; url: string; alternatives: string[] }
@@ -20,7 +25,8 @@ export interface Subtitle { label: string; language: string; url: string }
 export interface Source { streams: Stream[]; subtitles: Subtitle[]; headers: Record<string,string>; defaultSubtitle?: string }
 export interface Selection { translator?: string; season?: string; episode?: string }
 export interface WatchRecord extends Selection {
-  item: Item; position: number; duration: number; updatedAt: number; completed: boolean;
+  item: Item; position: number; duration: number; updatedAt: number; completed: boolean; custom?: Record<string, any>;
+  progress?: number;
 }
 export interface Settings {
   mode: 'live' | 'demo'; mirror: string; quality: string; autoplay: boolean;

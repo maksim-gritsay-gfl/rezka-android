@@ -1,8 +1,18 @@
-import type { Dictionary } from '../i18n';
+import type { Dictionary } from '../core/i18n.ts';
 
 /** Ukrainian interface strings. Keys are the English text; counted strings are keyed by their English plural form. */
 const uk: Dictionary = {
   // Interface
+  "Clear app history": "Очистити історію застосунку",
+  "Clear app history, including synced records? Your Rezka account history will remain.": "Очистити історію застосунку, включно із синхронізованими записами? Історія облікового запису Rezka збережеться.",
+  "Could not load Rezka history.": "Не вдалося завантажити історію Rezka.",
+  "Try again": "Повторити",
+  "Rezka account": "Обліковий запис Rezka",
+  "Sign in only on a mirror you trust. Each mirror has its own session.": "Входьте лише на дзеркалі, якому довіряєте. Кожне дзеркало має окремий сеанс.",
+  "Signed in": "Вхід виконано",
+  "Email or username": "Електронна пошта або логін",
+  "Could not update the Rezka session.": "Не вдалося оновити сеанс Rezka.",
+  "Sign-in failed. Check your login and password.": "Не вдалося ввійти. Перевірте логін і пароль.",
   "10 seconds": "10 секунд",
   "A name you will recognize": "Назва, яку ви впізнаєте",
   "A new version of the app is ready to download. Your history, watchlist and downloads are kept.": "Нова версія застосунку готова до завантаження. Історія, закладки й завантаження збережуться.",
@@ -275,6 +285,7 @@ const uk: Dictionary = {
   "Viewing history is up to date.": "Історію переглядів синхронізовано.",
   "Viewing history remains saved on this device.": "Історія переглядів зберігається на цьому пристрої.",
   "Watch again": "Дивитися знову",
+  "Before saved episode": "До збереженої серії",
   "Watched": "Переглянуто",
   "Watching now": "Зараз дивляться",
   "Watchlist": "Закладки",

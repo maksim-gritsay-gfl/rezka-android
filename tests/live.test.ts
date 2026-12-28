@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { ContentSource } from '../src/core/source';
 import { HTTPFailure } from '../src/core/mirrors';
 import { isChallenge, VerificationRequired } from '../src/core/parser';
-import { defaults } from '../src/core/store';
+import { defaults } from '../src/stores/store';
 
 // This opt-in check contacts the real service. A verification page fails the check.
 it.skipIf(process.env.REZKA_LIVE!=='1')('reads real films, series, translations, episodes and playable media',async()=>{

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { clearSession, mergeHistory, normalizeSyncServer, saveSession, storedSession } from '../src/core/sync';
-import { continueWatching, loadState, resumePosition, STORE_KEY } from '../src/core/store';
+import { clearSession, mergeHistory, normalizeSyncServer, saveSession, storedSession } from '../src/core/plugins/sync';
+import { continueWatching, loadState, resumePosition, STORE_KEY } from '../src/stores/store';
 // Shape of a movie and an episode saved by the iPhone, as returned by the previous sync API.
 const iosMovie={item:{id:'777',title:'iOS Film',kind:'movie',genre:'Drama',synopsis:'',symbol:'I',paletteIndex:0,poster:'https://example.com/p.jpg',posterURL:'https://example.com/p.jpg',
   rezka:{movieID:'777',pageURL:'https://hdrezka.me/films/drama/777-ios-film.html',isSeries:false,translators:[{id:'56',name:'Dub',isPremium:false,isSelected:true,flags:{}}],seasons:[],playerFlags:{}}},

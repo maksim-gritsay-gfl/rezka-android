@@ -2,7 +2,6 @@ package app.rezka.tv;
 
 import android.content.Context;
 import android.net.Uri;
-import android.webkit.CookieManager;
 import androidx.media3.database.StandaloneDatabaseProvider;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DefaultDataSource;
@@ -26,10 +25,13 @@ public final class OfflineStore {
     private static DownloadManager manager;private static SimpleCache cache;
     private static final Map<String,Map<String,String>> headers=new HashMap<>();
     public static synchronized DownloadManager manager(Context context){
-        if(manager!=null)return manager;Context app=context.getApplicationContext();
+        if(manager!=null)return manager;
+        // Downloads can resume before the Capacitor activity starts.
+        java.net.CookieHandler.setDefault(new RezkaAccount());
+        Context app=context.getApplicationContext();
         var database=new StandaloneDatabaseProvider(app);cache=new SimpleCache(new File(app.getFilesDir(),"offline-video"),new NoOpCacheEvictor(),database);
         DataSource.Factory network=new DefaultDataSource.Factory(app,new DefaultHttpDataSource.Factory().setUserAgent(RezkaTVPlugin.USER_AGENT));
-        var resolver=new ResolvingDataSource.Factory(network,spec->{Map<String,String> h=new HashMap<>();synchronized(headers){Map<String,String> stored=headers.get(spec.uri.getHost());if(stored!=null)h.putAll(stored);}String cookies=CookieManager.getInstance().getCookie(spec.uri.toString());if(cookies!=null)h.put("Cookie",cookies);return spec.withRequestHeaders(h);});
+        var resolver=new ResolvingDataSource.Factory(network,spec->{Map<String,String> h=new HashMap<>();synchronized(headers){Map<String,String> stored=headers.get(spec.uri.getHost());if(stored!=null)h.putAll(stored);}return spec.withRequestHeaders(h);});
         manager=new DownloadManager(app,database,cache,resolver,Runnable::run);manager.setMaxParallelDownloads(2);
         try(var cursor=manager.getDownloadIndex().getDownloads()){while(cursor.moveToNext()){JSONObject data=new JSONObject(new String(cursor.getDownload().request.data,StandardCharsets.UTF_8));rememberHeaders(data);}}catch(Exception ignored){}
         return manager;

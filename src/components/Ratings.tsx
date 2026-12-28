@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
-import type { Item } from '../core/types';
+import type { Item } from '../core/types/types.ts';
 import type { ContentSource } from '../core/source';
 
 const CACHE_KEY = 'rezka.ratings.v2';

@@ -1,6 +1,6 @@
 import type { ContentSource } from './source';
-import type { Item, Selection, Source } from './types';
-import { makeRecord, TV } from './native';
+import type { Item, Selection, Source } from './types/types.ts';
+import { makeRecord, TV } from './plugins/native';
 
 // Debug builds only. Exercise the same native requests, visible verification and
 // Media3 playback as the user flow. Reports intentionally exclude signed URLs.

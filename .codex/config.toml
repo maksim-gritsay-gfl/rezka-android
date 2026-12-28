@@ -1,0 +1,5 @@
+[mcp_servers.local_coder]
+command = "/Users/mgrytsai/.nvm/versions/node/v24.21.0/bin/node"
+args = ["/Users/mgrytsai/tools/local-coder/rezka-android/server.mjs"]
+startup_timeout_sec = 15
+tool_timeout_sec = 600

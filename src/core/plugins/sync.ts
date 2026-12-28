@@ -1,8 +1,8 @@
-import { t, translateMessage } from './i18n';
+import { t, translateMessage } from '../i18n';
 // Syncs viewing history through a server the user hosts. Sync stays off until its address is set in Settings.
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import type { WatchRecord } from './types';
-import { episodeKey, normalizeRecord } from './store';
+import type { WatchRecord } from '../types/types.ts';
+import { episodeKey, normalizeRecord } from '../../stores/store';
 
 /** server is the address the session belongs to, so a session is never sent to another server. */
 export interface SyncSession { token: string; email: string; expiresAt: number; server: string }

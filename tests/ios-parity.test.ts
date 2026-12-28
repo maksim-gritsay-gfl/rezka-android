@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { parseStreams } from '../src/core/decoder';
 import { parseComments, parseDetails, parsePerson } from '../src/core/parser';
 import { ContentSource } from '../src/core/source';
-import { defaults } from '../src/core/store';
-import type { Item } from '../src/core/types';
+import { defaults } from '../src/stores/store';
+import type { Item } from '../src/core/types/types.ts';
 const film:Item={id:'42',title:'Film',genre:'',synopsis:'',kind:'movie'};
 describe('iOS parser parity',()=>{
   it('accepts the sanitized MP4 response captured on the iPhone',()=>{

@@ -1,5 +1,7 @@
-import type { Item, Selection, Settings, WatchRecord } from './types';
-export interface SavedState { settings: Settings; favorites: Item[]; history: WatchRecord[]; custom: Item[]; audioChoices: Record<string,string> }
+import { mergeContinueWatching, type WebsiteEntry } from '../core/continueWatching';
+import type { Item, Selection, Settings, WatchRecord } from '../core/types/types.ts';
+export interface WebsiteHistory { mirror: string; fetchedAt: number; rows: WebsiteEntry[] }
+export interface SavedState { websiteHistory?: WebsiteHistory; settings: Settings; favorites: Item[]; history: WatchRecord[]; custom: Item[]; audioChoices: Record<string,string> }
 export const defaults: SavedState = {
   settings: { mode: 'live', mirror: 'https://omnirezka.tv/', quality: '1080p', autoplay: true, excludedCountries: [], reducedMotion: false, syncServer: '', language: 'system' },
   favorites: [], history: [], custom: [], audioChoices: {}
@@ -12,7 +14,13 @@ export function loadState(storage: Pick<Storage,'getItem'> = localStorage): Save
     const audioChoices = saved.audioChoices && typeof saved.audioChoices === 'object' && !Array.isArray(saved.audioChoices)
       ? Object.fromEntries(Object.entries(saved.audioChoices).filter((entry): entry is [string,string] => typeof entry[1] === 'string' && entry[1].length > 0))
       : {};
-    return { settings: {...defaults.settings,...saved.settings}, favorites: Array.isArray(saved.favorites)?saved.favorites:[], history: Array.isArray(saved.history)?saved.history.map(normalizeRecord).filter((r:WatchRecord|undefined):r is WatchRecord=>!!r):[], custom: Array.isArray(saved.custom)?saved.custom:[], audioChoices };
+    const cache = saved.websiteHistory;
+    const websiteHistory: WebsiteHistory | undefined = cache && cache.mirror === saved.settings?.mirror &&
+      Number.isFinite(cache.fetchedAt) && Array.isArray(cache.rows) &&
+      cache.rows.every((r: WebsiteEntry) => r?.item?.id && typeof r.item.title === 'string' &&
+        typeof r.item.genre === 'string' && typeof r.item.page === 'string' && Number.isFinite(r.updatedAt) &&
+        (r.watched === undefined || typeof r.watched === 'boolean') && (r.info === undefined || typeof r.info === 'string')) ? cache : undefined;
+    return { websiteHistory, settings: {...defaults.settings,...saved.settings}, favorites: Array.isArray(saved.favorites)?saved.favorites:[], history: Array.isArray(saved.history)?saved.history.map(normalizeRecord).filter((r:WatchRecord|undefined):r is WatchRecord=>!!r):[], custom: Array.isArray(saved.custom)?saved.custom:[], audioChoices };
   } catch { return structuredClone(defaults); }
 }
 export function saveState(state: SavedState, storage: Pick<Storage,'setItem'> = localStorage) { storage.setItem(STORE_KEY,JSON.stringify(state)); }
@@ -22,7 +30,8 @@ export function recordProgress(history: WatchRecord[], item: Item, selection: Se
   const key = episodeKey(item, selection);
   const previous = history.find(r => episodeKey(r.item,r)===key);
   const knownDuration = Number.isFinite(duration) && duration > 0 ? duration : previous?.duration || 0;
-  const record: WatchRecord = { item, ...selection, position, duration:knownDuration, updatedAt:Date.now(), completed: knownDuration>0 && position>=knownDuration-1 };
+  const progress = knownDuration > 0 ? Math.min(100, Math.max(0, position / knownDuration * 100)) : 0;
+  const record: WatchRecord = { item, ...selection, position, duration:knownDuration, updatedAt:Date.now(), completed: knownDuration>0 && position>=knownDuration-1, progress };
   return [record,...history.filter(r=>episodeKey(r.item,r)!==key)].slice(0,500);
 }
 export function resumePosition(history: WatchRecord[], item: Item, selection: Selection): number {
@@ -37,12 +46,7 @@ export function latestWatchRecord(history: WatchRecord[], item: Item | string): 
   }, undefined);
 }
 export function continueWatching(history: WatchRecord[]) {
-  const seen = new Set<string>();
-  return history.filter(record => {
-    if (seen.has(record.item.id)) return false;
-    seen.add(record.item.id);
-    return !record.completed && record.position > 0;
-  });
+  return mergeContinueWatching(history, []).map(row => row.record!);
 }
 export function nextEpisode(item: Item, selection: Selection): Selection | undefined {
   const episodes = item.seasons?.flatMap(s=>s.episodes) || [];

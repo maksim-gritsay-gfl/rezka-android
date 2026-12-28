@@ -17,11 +17,14 @@
   "dependencies": {
     "@capacitor/android": "8.5.3",
     "@capacitor/core": "8.5.3",
+    "buffer": "6.0.3",
     "cheerio": "1.1.2",
     "hls.js": "1.7.3",
     "lucide-react": "1.55.0",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "rezka.js": "1.0.4",
+    "zustand": "5.0.15"
   },
   "devDependencies": {
     "@capacitor/cli": "8.5.3",
@@ -30,6 +33,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
     "jsdom": "26.1.0",
+    "tough-cookie": "5.1.2",
     "typescript": "5.9.3",
     "vite": "8.3.4",
     "vitest": "5.0.3"

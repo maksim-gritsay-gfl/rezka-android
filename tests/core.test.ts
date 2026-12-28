@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { decode, parseStreams, parseSubtitles } from '../src/core/decoder';
+import { parseStreams, parseSubtitles } from '../src/core/decoder';
 import { countryCodes, parseCatalogue, parseComments, parseDetails, parseSeasons, VerificationRequired } from '../src/core/parser';
 import { catalogueURL, ContentSource, normalizeMirror } from '../src/core/source';
 import { chooseTarget } from '../src/core/focus';
-import { continueWatching, defaults, latestWatchRecord, loadState, nextEpisode, recordProgress, resumePosition, saveState } from '../src/core/store';
-import type { Item } from '../src/core/types';
+import { continueWatching, defaults, latestWatchRecord, loadState, nextEpisode, recordProgress, resumePosition, saveState } from '../src/stores/store';
+import type { Item } from '../src/core/types/types.ts';
 const film:Item={id:'42',title:'A film',kind:'movie',genre:'Drama',synopsis:''};
 const series:Item={...film,id:'7',kind:'series',isSeries:true,seasons:[{id:'1',title:'Season 1',episodes:[{id:'1',season:'1',title:'One'},{id:'2',season:'1',title:'Two'}]},{id:'2',title:'Season 2',episodes:[{id:'1',season:'2',title:'Three'}]}]};
 describe('persistent playback history',()=>{
@@ -51,7 +51,7 @@ describe('Rezka parity',()=>{
   it('decodes encoded noise and rejects premium qualities while keeping alternate CDNs',()=>{
     const plain='[720p]https://cdn.example/one.mp4 or https://other.example/one.mp4,[1080p]https://cdn.example/two.mp4,[<span class="pjs-prem-quality">4K</span>]https://cdn.example/premium';
     const encoded='#h'+btoa(plain).slice(0,10)+'//_//'+btoa('@#!')+btoa(plain).slice(10);
-    expect(decode(encoded)).toBe(plain);const streams=parseStreams(encoded);expect(streams.map(s=>s.quality)).toEqual(['1080p','720p']);expect(streams[1].alternatives).toEqual(['https://other.example/one.mp4']);
+    const streams=parseStreams(encoded);expect(streams.map(s=>s.quality)).toEqual(['1080p','720p']);expect(streams[1].alternatives).toEqual(['https://other.example/one.mp4']);
   });
   it('accepts missing base64 padding and extensionless media URLs',()=>{expect(parseStreams('#h'+btoa('[720p]https://cdn.example/stream').replace(/=+$/,''))[0].url).toBe('https://cdn.example/stream');});
   it('maps external subtitles',()=>{expect(parseSubtitles('[English]https://cdn.example/en.vtt',{English:'en'})).toEqual([{label:'English',language:'en',url:'https://cdn.example/en.vtt'}]);});

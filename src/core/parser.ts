@@ -1,8 +1,10 @@
+import { episodeNumbers, parseEpisodeMarker, type EpisodeMarker } from './episodeMarkers';
+import type { Movie, MovieDetails, PersonDetails } from 'rezka.js/types';
 import { t } from './i18n';
 import * as cheerio from 'cheerio';
 import { isChallenge, VerificationRequired } from './challenge';
 import { countryCodes } from './countries';
-import type { Catalogue, Comment, Item, Kind, Link, Person, Season } from './types';
+import type { Catalogue, Comment, Item, Kind, Link, Person, Season, TitleDetails, EpisodeSchedule } from './types/types.ts';
 export { isChallenge, VerificationRequired } from './challenge';
 export { countryCodes } from './countries';
 function document(html: string, base: string) {
@@ -37,17 +39,19 @@ function people($:cheerio.CheerioAPI,role:string,base:string):Link[] {
     return [{name:node.find('[itemprop=name]').first().text().trim()||a.text().trim(),url,image:resolve(node.attr('data-photo'),base)||image($,node,base)}];
   });
 }
-export function parseCatalogue(html: string, base: string, page=1): Catalogue {
+export function parseCatalogue(html: string, base: string, page=1, movies?: Movie[]): Catalogue {
   const $=document(html,base), seen=new Set<string>();
+  const cards = new Map(movies?.map(movie=>[String(movie.id),movie]));
   const items = $('.b-content__inline_item').toArray().flatMap(node=>{
     const card=$(node),anchor=card.find('.b-content__inline_item-link a').first();
-    const title=anchor.text().trim(), url=resolve(card.attr('data-url')||anchor.attr('href'),base);
+    const movie=cards.get(card.attr('data-id')||'');
+    const title=movie?.title||anchor.text().trim(), url=resolve(card.attr('data-url')||movie?.url||anchor.attr('href'),base);
     if(!title||!url) return [];
     const id=card.attr('data-id')||new URL(url).pathname.match(/(?:^|\/)(\d+)-/)?.[1];
     if(!id||seen.has(id)) return [];seen.add(id);
-    const info=card.find('.b-content__inline_item-link div').text().trim();
+    const info=movie?.details||card.find('.b-content__inline_item-link div').text().trim();
     const countries=countryCodes(info);
-    return [{id,title,kind:kindFor(url),year:Number(info.match(/\b((?:19|20)\d{2})\b/)?.[1])||undefined,genre:info.split(',').slice(2).join(',').trim()||info,synopsis:'',poster:image($,card,base),page:url,countries:countries.length?countries:undefined,isSeries:kindFor(url)==='series'} satisfies Item];
+    return [{id,title,kind:kindFor(url),year:Number(info.match(/\b((?:19|20)\d{2})\b/)?.[1])||undefined,genre:info.split(',').slice(2).join(',').trim()||info,synopsis:'',poster:image($,card,base)||resolve(movie?.imageUrl,base),page:url,countries:countries.length?countries:undefined,isSeries:kindFor(url)==='series'} satisfies Item];
   });
   const paths=new Set<string>();
   const categories=links($,'a[href]',base).flatMap(link=>{
@@ -71,26 +75,41 @@ export function parseSeasons(seasonsHTML: string, episodesHTML=seasonsHTML): Sea
   }
   return seasons;
 }
-export function parseDetails(html: string, base: string, item: Item): Item {
+export function parseDetails(html: string, base: string, item: Item, movie?: MovieDetails): TitleDetails {
   const $=document(html,base), text=(s:string)=>$(s).first().text().trim();
-  const title=text('.b-post__title [itemprop=name]');if(!title)throw new Error(t('The title page could not be read. Try another mirror.'));
+  const title=movie?.title||text('.b-post__title [itemprop=name], .b-post__title h1');if(!title)throw new Error(t('The title page could not be read. Try another mirror.'));
   const information: Record<string,string>={};
   $('table.b-post__info tr').each((_,n)=>{const row=$(n),label=(row.find('td.l h2').text()||row.find('td.l').text()).trim().replace(/[: ]+$/,'');const value=row.find('td:not(.l)').text().trim();if(label&&value)information[label]=value;});
   const args=html.match(/initCDN(?:Movies|Series)Events\((.*?)\);/s)?.[1].split(',').map(s=>s.trim())||[];
   const initial=args[1]?.match(/^\d+$/)?.[0];
-  const translators=$('.b-translator__item').toArray().flatMap(n=>{const node=$(n),id=node.attr('data-translator_id');return id?[{id,name:node.text().trim()||t('Original translation'),selected:node.hasClass('active')||id===initial,premium:node.hasClass('b-prem_translator')}]:[];});
+  const translators=$('.b-translator__item').toArray().flatMap(n=>{const node=$(n),id=node.attr('data-translator_id');return id?[{id,name:node.text().trim()||movie?.translators?.find(row=>String(row.id)===id)?.name||t('Original translation'),selected:node.hasClass('active')||id===initial,premium:node.hasClass('b-prem_translator')}]:[];});
   if(!translators.length&&initial)translators.push({id:initial,name:t('Original translation'),selected:true,premium:false});
   const genres=$('[itemprop=genre]').toArray().map(n=>$(n).text().trim());
   const countries=countryCodes(information['Страна']||'');
   const ratings=['imdb','kp'].flatMap(name=>{const node=$(`.b-post__info_rates.${name}`),value=node.find('.bold').first().text().trim();return value?[{name:name==='imdb'?'IMDb':'Kinopoisk',value,url:resolve(node.find('a').attr('href'),base)}]:[];});
-  return {...item,title,originalTitle:text('.b-post__origtitle')||undefined,synopsis:text('.b-post__description_text'),poster:resolve($('.b-sidecover a[data-imagelightbox=cover]').attr('href'),base)||image($,$('.b-sidecover'),base)||item.poster,page:base,
+  const episodeMarkers: EpisodeMarker[] = [];
+  const schedule: EpisodeSchedule[] = $('table.b-post__schedule_table, table.b-post__schedule_list, .b-post__schedule_list table').toArray().map(table => ({
+    title: $(table).closest('.b-post__schedule_block').find('.b-post__schedule_block_title .title').text().trim(),
+    rows: $(table).find('tr').toArray().flatMap(node => {
+      const row = $(node), cell = row.find('.td-1'), episode = cell.text().trim();
+      if (!episode) return [];
+      const action = row.find('.watch-episode-action').first();
+      const marker = parseEpisodeMarker(episode, cell.attr('data-id'), action.length ? action.hasClass('watched') : undefined);
+      if (marker) episodeMarkers.push(marker);
+      const numbers = marker ?? episodeNumbers(episode);
+      return [{episode, seasonId:numbers?.season, episodeId:numbers?.episode,
+        title:row.find('.td-2 b').text().trim(), date:row.find('.td-4').text().trim()}];
+    })
+  }));
+  return {...item,title,originalTitle:movie?.originalTitle||text('.b-post__origtitle')||undefined,synopsis:movie?.description||text('.b-post__description_text'),poster:resolve($('.b-sidecover a[data-imagelightbox=cover]').attr('href'),base)||image($,$('.b-sidecover'),base)||item.poster,page:base,
     year:Number(information['Дата выхода']?.match(/\b((?:19|20)\d{2})\b/)?.[1])||item.year,
-    duration:Number(information['Время']?.match(/\d+/)?.[0])||item.duration,
+    duration:movie?.duration||Number(information['Время']?.match(/\d+/)?.[0])||item.duration,
     genre:genres.join(', ')||item.genre,rating:text('.b-post__info_rates.imdb .bold')||undefined,
     countries:countries.length?countries:item.countries,translators,seasons:parseSeasons(html),isSeries:html.includes('initCDNSeriesEvents')||$('.b-simple_season__item').length>0,
     rezkaID:args[0]?.match(/^\d+$/)?.[0]||item.id,ratings,
     actors:people($,'actor',base),directors:people($,'director',base),collections:links($,'tr td a[href*="/collections/"]',base),rankings:links($,'tr td a[href*="/best/"]',base),information,
-    franchiseTitle:text('.b-post__franchise_link_title'),franchise:$('.b-post__partcontent_item').toArray().flatMap(n=>{const row=$(n),a=row.find('.td.title a').first(),url=resolve(a.attr('href'),base);return url?[{name:a.text().trim(),url,year:row.find('.td.year').text().trim(),rating:row.find('.td.rating i').text().trim()}]:[];}),schedule:$('.b-post__schedule_block').toArray().map(n=>({title:$(n).find('.b-post__schedule_block_title .title').text().trim(),rows:$(n).find('table.b-post__schedule_table tbody tr').toArray().map(r=>({episode:$(r).find('.td-1').text().trim(),title:$(r).find('.td-2 b').text().trim(),date:$(r).find('.td-4').text().trim()}))}))};
+    franchiseTitle:text('.b-post__franchise_link_title'),franchise:$('.b-post__partcontent_item').toArray().flatMap(n=>{const row=$(n),a=row.find('.td.title a').first(),url=resolve(a.attr('href'),base);return url?[{name:a.text().trim(),url,year:row.find('.td.year').text().trim(),rating:row.find('.td.rating i').text().trim()}]:[];}),schedule,episodeMarkers};
+
 }
 export function parseCollections(html: string, base: string) {
   const $=document(html,base);
@@ -112,8 +131,8 @@ export function parseComments(html: string, base: string): {comments: Comment[];
     return [{id,author:message.find('.info .name').text().trim(),date:message.find('.info .date').text().trim(),text:message.find('.text div[id^="comm-id-"]').text().trim()||message.find('.text').text().trim(),likes:node.find('.b-comment__likes_count i').text().trim(),indent,parentID,avatar:image($,node.find('.ava'),base)}];
   }),hasNext:$('.b-navigation a').length>0};
 }
-export function parsePerson(html: string, base: string): Person {
-  const $=document(html,base),name=$('.b-post__title [itemprop=name]').text().trim();
+export function parsePerson(html: string, base: string, profile?: PersonDetails): Person {
+  const $=document(html,base),name=profile?.name||$('.b-post__title [itemprop=name], .b-post__title .t1').first().text().trim();
   if(!name)throw new Error(t('This person page could not be read.'));
-  return {name,originalName:$('.b-post__title [itemprop=alternativeHeadline]').text().trim(),image:image($,$('.b-post__infotable_left [itemprop=image]'),base),birthDate:$('[itemprop=birthDate]').text().trim(),jobs:$('[itemprop=jobTitle]').toArray().map(n=>$(n).text().trim()),filmography:parseCatalogue(html,base).items,careers:links($,'.b-person__career a',base).filter(link=>new URL(link.url).pathname.startsWith('/person/'))};
+  return {name,originalName:profile?.originalName||$('.b-post__title [itemprop=alternativeHeadline]').text().trim(),image:image($,$('.b-post__infotable_left [itemprop=image]'),base)||resolve(profile?.photo,base),birthDate:$('[itemprop=birthDate]').text().trim(),jobs:$('[itemprop=jobTitle]').toArray().map(n=>$(n).text().trim()),filmography:parseCatalogue(html,base,1,Object.values(profile?.filmography||{}).flat()).items,careers:links($,'.b-person__career a',base).filter(link=>new URL(link.url).pathname.startsWith('/person/'))};
 }

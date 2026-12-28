@@ -1,11 +1,13 @@
+import type { ProgressTarget } from '../rezkaProgress';
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import type { Download, Item, Selection, Source, WatchRecord } from './types';
+import type { Download, Item, Selection, Source, WatchRecord } from '../types/types.ts';
 export const isNative = Capacitor.isNativePlatform();
 export interface NativePlayback { position: number; duration: number; ended: boolean; error?: string }
 export const TV = registerPlugin<{
+  account(options:{url:string;action:'status'|'login'|'logout';body?:string}):Promise<{signedIn:boolean;challenge?:boolean}>;
   request(options: { url: string; method: string; body?: string; referer?: string; timeout?:number }): Promise<{text:string;url:string;status:number}>;
   rating(options:{url:string}):Promise<{rating:string|null}>;
-  play(options: { source: Source; quality: string; position: number; record: WatchRecord; testDurationSeconds?: number }): Promise<NativePlayback>;
+  play(options: { source: Source; quality: string; position: number; record: WatchRecord; progressTarget?: ProgressTarget; testDurationSeconds?: number }): Promise<NativePlayback>;
   debugStatus(): Promise<{enabled:boolean}>;
   saveTestReport(options:{report:string}): Promise<void>;
   exit(): Promise<void>;
@@ -18,6 +20,7 @@ export const TV = registerPlugin<{
   appInfo(): Promise<{version:string;updateRepo:string}>;
   installUpdate(options:{url:string}): Promise<void>;
   setLanguage(options:{language:string}): Promise<void>;
+  addListener(event:'historyChanged',listener:()=>void): Promise<{remove():Promise<void>}>;
   addListener(event:'updateProgress',listener:(value:{progress:number})=>void): Promise<{remove():Promise<void>}>;
 }>('RezkaTV');
 export function makeRecord(item: Item, selection: Selection, position=0): WatchRecord {

@@ -1,5 +1,5 @@
 import { t, tn } from './i18n';
-import type { Collection } from './types';
+import type { Collection } from './types/types.ts';
 export type CollectionSort='count'|'newest'|'name';
 export const collectionSorts=[{id:'count',name:'Most titles'},{id:'newest',name:'Newest'},{id:'name',name:'A to Z'}] as const;
 export function collectionSortLabel(id:CollectionSort){return id==='count'?t('Most titles'):id==='newest'?t('Newest'):t('A to Z');}

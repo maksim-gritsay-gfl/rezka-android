@@ -1,8 +1,18 @@
-import type { Dictionary } from '../i18n';
+import type { Dictionary } from '../core/i18n.ts';
 
 /** Russian interface strings. Keys are the English text; counted strings are keyed by their English plural form. */
 const ru: Dictionary = {
   // Interface
+  "Clear app history": "Очистить историю приложения",
+  "Clear app history, including synced records? Your Rezka account history will remain.": "Очистить историю приложения, включая синхронизированные записи? История аккаунта Rezka сохранится.",
+  "Could not load Rezka history.": "Не удалось загрузить историю Rezka.",
+  "Try again": "Повторить",
+  "Rezka account": "Аккаунт Rezka",
+  "Sign in only on a mirror you trust. Each mirror has its own session.": "Входите только на зеркале, которому доверяете. У каждого зеркала свой сеанс.",
+  "Signed in": "Вход выполнен",
+  "Email or username": "Электронная почта или логин",
+  "Could not update the Rezka session.": "Не удалось обновить сеанс Rezka.",
+  "Sign-in failed. Check your login and password.": "Не удалось войти. Проверьте логин и пароль.",
   "10 seconds": "10 секунд",
   "A name you will recognize": "Название, которое вы узнаете",
   "A new version of the app is ready to download. Your history, watchlist and downloads are kept.": "Новая версия приложения готова к загрузке. История, закладки и загрузки сохранятся.",
@@ -275,6 +285,7 @@ const ru: Dictionary = {
   "Viewing history is up to date.": "История просмотров синхронизирована.",
   "Viewing history remains saved on this device.": "История просмотров сохраняется на этом устройстве.",
   "Watch again": "Смотреть снова",
+  "Before saved episode": "До сохранённой серии",
   "Watched": "Просмотрено",
   "Watching now": "Сейчас смотрят",
   "Watchlist": "Закладки",

@@ -43,8 +43,80 @@ public class RezkaTVPlugin extends Plugin {
         if(requestCode==6101)playResult(call,result);else if(requestCode==6102)verificationResult(call,result);else if(requestCode==6103)fileResult(call,result);
     }
     private static String requestKey(String url,String method,String body){return method+":"+url.replaceAll("([?&])t=\\d+(&|$)","$1").replaceAll("[?&]$","")+":"+(body==null?"":body);}
-    private static boolean challenge(String text){return java.util.regex.Pattern.compile("just a moment|attention required|cf-browser-verification|cf-turnstile|challenge-platform|anubis_challenge|anubis|within\\.website",java.util.regex.Pattern.CASE_INSENSITIVE).matcher(text).find();}
+    static boolean challenge(String text){return java.util.regex.Pattern.compile("just a moment|attention required|cf-browser-verification|cf-turnstile|challenge-platform|anubis_challenge|anubis|within\\.website",java.util.regex.Pattern.CASE_INSENSITIVE).matcher(text).find();}
     private static String decode(byte[] bytes){try{return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();}catch(Exception e){return new String(bytes,Charset.forName("windows-1251"));}}
+    @Override public void load() {
+        java.net.CookieHandler.setDefault(new RezkaAccount());
+    }
+
+    // Keep credentials out of the verification replay queue, WebView scripts
+    // and response cache. Only the selected HTTPS mirror may receive this POST.
+    @PluginMethod public void account(PluginCall call) {
+        requests.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                String root = call.getString("url");
+                URL url = new URL(root);
+                if (!"https".equals(url.getProtocol()) || url.getUserInfo() != null ||
+                    url.getPort() != -1 || !root.equals("https://" + url.getHost() + "/")) {
+                    throw new IllegalArgumentException();
+                }
+                String action = call.getString("action");
+                JSObject result = new JSObject();
+                boolean accepted = true;
+                if ("login".equals(action)) {
+                    connection = (HttpURLConnection)new URL(url, "/ajax/login/").openConnection();
+                    connection.setInstanceFollowRedirects(false);
+                    connection.setUseCaches(false);
+                    connection.setConnectTimeout(12000);
+                    connection.setReadTimeout(18000);
+                    connection.setRequestProperty("User-Agent", USER_AGENT);
+                    connection.setRequestProperty("Referer", root);
+                    postForm(connection, call.getString("body"));
+                    int status = connection.getResponseCode();
+                    String text = readBody(connection, status);
+                    if (challenge(text)) {
+                        result.put("challenge", true);
+                        accepted = false;
+                    } else {
+                        accepted = status >= 200 && status < 300 &&
+                            new JSONObject(text).optString("success").matches("true|1");
+                    }
+                    CookieManager.getInstance().flush();
+                } else if ("logout".equals(action)) {
+                    RezkaAccount.logout(root);
+                } else if (!"status".equals(action)) {
+                    throw new IllegalArgumentException();
+                }
+                if (!"status".equals(action)) {
+                    browserResponses.clear();
+                    getActivity().runOnUiThread(() -> { if (browserSession != null) browserSession.invalidate(); });
+                }
+                result.put("signedIn", accepted && RezkaAccount.signedIn(root));
+                call.resolve(result);
+            } catch (Exception error) {
+                call.reject("Could not update the Rezka session.");
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+    static void postForm(HttpURLConnection connection, String body) throws Exception {
+        connection.setRequestMethod("POST");
+        connection.setDoOutput(true);
+        connection.setRequestProperty("Content-Type","application/x-www-form-urlencoded; charset=UTF-8");
+        connection.setRequestProperty("X-Requested-With","XMLHttpRequest");
+        connection.setRequestProperty("Origin",origin(connection.getURL().toString()));
+        try (var output = connection.getOutputStream()) { output.write(body.getBytes(StandardCharsets.UTF_8)); }
+    }
+
+    static String readBody(HttpURLConnection connection, int status) throws Exception {
+        InputStream input = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
+        if (input == null) return "";
+        if ("gzip".equalsIgnoreCase(connection.getContentEncoding())) input = new GZIPInputStream(input);
+        try (InputStream responseBody = input) { return decode(StreamReader.read(responseBody)); }
+    }
     @PluginMethod public void request(PluginCall call) {
         final String address=call.getString("url"),method=call.getString("method","GET"),body=call.getString("body"),referer=call.getString("referer");
         requests.execute(()->{
@@ -57,15 +129,10 @@ public class RezkaTVPlugin extends Plugin {
                 if(!url.getProtocol().equals("https") || url.getUserInfo()!=null)throw new Exception("A secure content address is required.");
                 connection=(HttpURLConnection)url.openConnection();int timeout=call.getInt("timeout",18000);connection.setConnectTimeout(Math.min(timeout,12000));connection.setReadTimeout(timeout);connection.setRequestMethod(method);
                 connection.setRequestProperty("User-Agent",USER_AGENT);connection.setRequestProperty("Accept","*/*");connection.setRequestProperty("Accept-Language","ru-RU,ru;q=0.9,en;q=0.7");
-                String cookies=CookieManager.getInstance().getCookie(address);if(cookies!=null)connection.setRequestProperty("Cookie",cookies);
                 connection.setRequestProperty("Referer",referer!=null?referer:url.getProtocol()+"://"+url.getAuthority()+"/");
-                if(body!=null){connection.setDoOutput(true);connection.setRequestProperty("Content-Type","application/x-www-form-urlencoded; charset=UTF-8");connection.setRequestProperty("X-Requested-With","XMLHttpRequest");connection.setRequestProperty("Origin",url.getProtocol()+"://"+url.getAuthority());try(var output=connection.getOutputStream()){output.write(body.getBytes(StandardCharsets.UTF_8));}}
+                if(body!=null)postForm(connection,body);
                 int status=connection.getResponseCode();
-                for(var header:connection.getHeaderFields().entrySet())if(header.getKey()!=null&&header.getKey().equalsIgnoreCase("Set-Cookie"))for(String cookie:header.getValue())CookieManager.getInstance().setCookie(connection.getURL().toString(),cookie);
-                InputStream input=status>=400?connection.getErrorStream():connection.getInputStream();
-                if(input!=null&&"gzip".equalsIgnoreCase(connection.getContentEncoding()))input=new GZIPInputStream(input);
-                String text="";
-                if(input!=null)try(InputStream responseBody=input){text=decode(StreamReader.read(responseBody));}
+                String text=readBody(connection,status);
                 if(challenge(text))challenges.put(connection.getURL().toString(),new JSObject(call.getData().toString()));
                 JSObject result=new JSObject();result.put("text",text);result.put("status",status);result.put("url",connection.getURL().toString());call.resolve(result);
             } catch(Exception error){call.reject("The content source could not be reached. "+error.getMessage(),error);}finally{if(connection!=null)connection.disconnect();}
@@ -77,7 +144,15 @@ public class RezkaTVPlugin extends Plugin {
     }
 
     @PluginMethod public void play(PluginCall call) {
-        Intent intent=new Intent(getContext(),PlayerActivity.class);intent.putExtra("tvLayout",DeviceProfile.isTV(getActivity()));intent.putExtra("payload",call.getData().toString());launch(call,intent,6101);
+        Intent intent=new Intent(getContext(),PlayerActivity.class);intent.putExtra("tvLayout",DeviceProfile.isTV(getActivity()));intent.putExtra("payload",call.getData().toString());
+        if (call.getObject("progressTarget") != null) {
+            intent.putExtra("historyReceiver", new android.os.ResultReceiver(new android.os.Handler(android.os.Looper.getMainLooper())) {
+                @Override protected void onReceiveResult(int code, android.os.Bundle data) {
+                    notifyListeners("historyChanged", new JSObject());
+                }
+            });
+        }
+        launch(call,intent,6101);
     }
     @PluginMethod public void debugStatus(PluginCall call) { JSObject value=new JSObject();value.put("enabled",(getContext().getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0);call.resolve(value); }
     @PluginMethod public void saveTestReport(PluginCall call) {

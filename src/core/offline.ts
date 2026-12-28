@@ -1,6 +1,6 @@
 import { t } from './i18n';
-import { isNative, TV } from './native';
-import type { Download, Item } from './types';
+import { isNative, TV } from './plugins/native';
+import type { Download, Item } from './types/types.ts';
 const dbPromise=()=>new Promise<IDBDatabase>((resolve,reject)=>{
   const request=indexedDB.open('rezka-tv-offline',1);request.onupgradeneeded=()=>request.result.createObjectStore('videos',{keyPath:'id'});request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
 });

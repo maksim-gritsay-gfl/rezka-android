@@ -29,7 +29,6 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
-import androidx.media3.datasource.ResolvingDataSource;
 import androidx.media3.datasource.cache.CacheDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
@@ -48,7 +47,8 @@ public class PlayerActivity extends AppCompatActivity {
     private JSONObject payload,record,source;private JSONArray streams;private int quality=0,alternative=0;
     private boolean ended=false,closing=false,testTimerStarted=false;private String error;private long savedPosition;private double savedDuration;
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private final Runnable checkpoint=new Runnable(){public void run(){persist();handler.postDelayed(this,5000);}};
+    private RezkaProgress websiteProgress;
+    private final Runnable checkpoint=new Runnable(){public void run(){persist(false);handler.postDelayed(this,5000);}};
     // Short stalls, such as a quick seek, finish before the ring would appear.
     private final Runnable showBuffering=()->{if(buffering!=null&&!closing)buffering.setVisibility(View.VISIBLE);};
     @Override protected void attachBaseContext(android.content.Context base){super.attachBaseContext(Locales.wrap(base));}
@@ -57,6 +57,7 @@ public class PlayerActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this,new OnBackPressedCallback(true){@Override public void handleOnBackPressed(){close();}});
         try{
             payload=new JSONObject(getIntent().getStringExtra("payload"));record=payload.getJSONObject("record");source=payload.getJSONObject("source");streams=source.getJSONArray("streams");savedPosition=(long)(payload.optDouble("position",0)*1000);
+            websiteProgress=new RezkaProgress(payload.optJSONObject("progressTarget"),android.os.SystemClock.elapsedRealtime(),getIntent().getParcelableExtra("historyReceiver"));
             String preferred=payload.optString("quality","1080p");for(int i=0;i<streams.length();i++)if(streams.getJSONObject(i).optString("quality").equals(preferred))quality=i;
             FrameLayout root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);view=new PlayerView(this);view.setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER);view.setShowFastForwardButton(true);view.setShowRewindButton(true);view.setShowSubtitleButton(false);view.setShowNextButton(false);view.setShowPreviousButton(false);view.setControllerShowTimeoutMs(5000);view.setKeepContentOnPlayerReset(true);root.addView(view,new FrameLayout.LayoutParams(-1,-1));
             // Media3 draws its own spinner beneath the play button, so ours sits above the controls and surrounds that button.
@@ -82,7 +83,7 @@ public class PlayerActivity extends AppCompatActivity {
         JSONObject stream=streams.getJSONObject(quality);String uri=stream.getString("url");JSONArray alternatives=stream.optJSONArray("alternatives");if(alternative>0&&alternatives!=null)uri=alternatives.getString(alternative-1);
         boolean offline=uri.startsWith("rezka-offline:");
         var http=new DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers()).setAllowCrossProtocolRedirects(false);
-        var network=new ResolvingDataSource.Factory(new DefaultDataSource.Factory(this,http),spec->{Map<String,String> fields=new HashMap<>(spec.httpRequestHeaders);String cookie=android.webkit.CookieManager.getInstance().getCookie(spec.uri.toString());if(cookie!=null)fields.put("Cookie",cookie);return spec.withRequestHeaders(fields);});
+        var network=new DefaultDataSource.Factory(this,http);
         DefaultMediaSourceFactory factory;
         MediaItem.Builder media=new MediaItem.Builder();
         if(offline){String id=uri.substring("rezka-offline:".length());var request=OfflineStore.manager(this).getDownloadIndex().getDownload(id).request;media=request.toMediaItem().buildUpon();factory=new DefaultMediaSourceFactory(new CacheDataSource.Factory().setCache(OfflineStore.cache(this)).setUpstreamDataSourceFactory(null).setCacheWriteDataSinkFactory(null));}
@@ -97,7 +98,7 @@ public class PlayerActivity extends AppCompatActivity {
             @Override public void onPlayWhenReadyChanged(boolean ready,int reason){if((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)android.util.Log.d("RezkaPlayer","ready="+ready+" reason="+reason);}
             @Override public void onIsPlayingChanged(boolean playing){
                 if((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)android.util.Log.d("RezkaPlayer","playing="+playing+" position="+player.getCurrentPosition()+" duration="+player.getDuration());
-                if(!playing)persist();
+                if(!playing)persist(!player.getPlayWhenReady());
                 if(playing&&!testTimerStarted&&(getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0&&payload.optInt("testDurationSeconds",0)>0){testTimerStarted=true;handler.postDelayed(()->close(),Math.min(30,payload.optInt("testDurationSeconds"))*1000L);}
             }
             @Override public void onPlayerError(PlaybackException failure){
@@ -156,11 +157,14 @@ public class PlayerActivity extends AppCompatActivity {
         if(labels.isEmpty()){labels.add(getString(R.string.default_audio));groups.add(null);indices.add(-1);}
         openSettings(getString(type==C.TRACK_TYPE_TEXT?R.string.subtitles:R.string.audio),false,labels,selected,index->{TrackSelectionParameters.Builder parameters=player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(type);Tracks.Group group=groups.get(index);parameters.setTrackTypeDisabled(type,type==C.TRACK_TYPE_TEXT&&group==null);if(group!=null){parameters.addOverride(new TrackSelectionOverride(group.getMediaTrackGroup(),indices.get(index)));String language=group.getTrackFormat(indices.get(index)).language;if(type==C.TRACK_TYPE_TEXT)parameters.setPreferredTextLanguage(language);else parameters.setPreferredAudioLanguage(language);}player.setTrackSelectionParameters(parameters.build());showSettings();});
     }
-    private void persist(){
+    private void persist(){persist(true);}
+    private void persist(boolean force){
         if(player==null||record==null)return;
-        try{long duration=player.getDuration();if(duration<=0||duration==C.TIME_UNSET)return;savedPosition=player.getCurrentPosition();savedDuration=duration/1000.0;record.put("position",savedPosition/1000.0);record.put("duration",savedDuration);record.put("updatedAt",System.currentTimeMillis());record.put("completed",ended);String key=record.getJSONObject("item").getString("id")+":"+record.optString("season","movie")+":"+record.optString("episode","movie");getSharedPreferences("rezka-progress",0).edit().putString(key,record.toString()).commit();}catch(Exception ignored){}
+        try{long duration=player.getDuration();if(duration<=0||duration==C.TIME_UNSET)return;savedPosition=ended?duration:player.getCurrentPosition();savedDuration=duration/1000.0;record.put("position",savedPosition/1000.0);record.put("duration",savedDuration);record.put("updatedAt",System.currentTimeMillis());record.put("completed",ended);String key=record.getJSONObject("item").getString("id")+":"+record.optString("season","movie")+":"+record.optString("episode","movie");getSharedPreferences("rezka-progress",0).edit().putString(key,record.toString()).commit();
+            if(force||player.isPlaying())websiteProgress.save(savedPosition,duration,force);
+        }catch(Exception ignored){}
     }
-    private void close(){if(closing)return;closing=true;handler.removeCallbacks(showBuffering);persist();Intent result=new Intent();result.putExtra("position",savedPosition/1000.0);result.putExtra("duration",savedDuration);result.putExtra("ended",ended);if(error!=null)result.putExtra("error",error);if(settingsDialog!=null){settingsDialog.setOnDismissListener(null);settingsDialog.dismiss();settingsDialog=null;}if(session!=null){session.release();session=null;}if(player!=null){view.setPlayer(null);player.release();player=null;}setResult(RESULT_OK,result);finish();}
+    private void close(){if(closing)return;closing=true;handler.removeCallbacks(showBuffering);persist();if(websiteProgress!=null)websiteProgress.finish();Intent result=new Intent();result.putExtra("position",savedPosition/1000.0);result.putExtra("duration",savedDuration);result.putExtra("ended",ended);if(error!=null)result.putExtra("error",error);if(settingsDialog!=null){settingsDialog.setOnDismissListener(null);settingsDialog.dismiss();settingsDialog=null;}if(session!=null){session.release();session=null;}if(player!=null){view.setPlayer(null);player.release();player=null;}setResult(RESULT_OK,result);finish();}
     @Override public boolean dispatchKeyEvent(KeyEvent event){
         if(event.getKeyCode()==KeyEvent.KEYCODE_MENU){if(event.getAction()==KeyEvent.ACTION_UP)showSettings();return true;}
         if(view!=null&&timeBar!=null&&(event.getKeyCode()==KeyEvent.KEYCODE_DPAD_LEFT||event.getKeyCode()==KeyEvent.KEYCODE_DPAD_RIGHT)&&!view.isControllerFullyVisible()){view.showController();timeBar.requestFocus();return timeBar.dispatchKeyEvent(event);}

@@ -39,6 +39,16 @@ This project is only a client. It does not host, upload, store or distribute any
 
 All of your data stays on your device. The app has no analytics and no server of its own.
 
+## Rezka account (optional)
+
+Select a trusted HTTPS mirror in **Settings → Mirror domain**, then open **Rezka account** and sign in with your email or username and password. Check the displayed address before signing in. If website verification appears, complete it and submit the form again.
+
+Android uses the site's cookies for matching requests, including catalogue pages, search, stream requests and downloads. Persistent cookies survive restarts until they expire. The app does not save the password or resend it when switching mirrors. Sign in separately on another mirror if needed. **Sign out** clears the selected mirror's local account session. History sync has its own sign-in.
+
+In live mode, **Continue watching** and **Library → History** read the signed-in mirror’s `/continue/` page when the app opens, returns to the foreground or exits video playback. Both views share a local cache of up to 500 website titles for the current mirror. After confirming sign-in, the app shows cached results while it refreshes in the background. Library also includes completed titles saved by the app. Clearing app history leaves your Rezka account unchanged. Local playback positions take priority. Website-only entries show the site's progress label and open title details. They do not supply an exact resume position. Imported rows stay out of history sync. During live playback, the app sends the first valid progress checkpoint to the signed-in mirror, then saves roughly every 30 seconds and on pause, completion or exit. Periodic progress saves do not reload history. It skips personal videos, offline files and preview content. Failed uploads do not interrupt local saves.
+
+The local Vite development server keeps separate in-memory cookie jars for each browser and mirror. Restarting the server ends those sessions.
+
 ## Sync across devices (optional)
 
 Your history and the position in each episode can follow you between your phone, tablet, TV and iPhone. Sync uses a small server that you host yourself: [rezka-sync-server](https://github.com/lastrowcritic/rezka-sync-server). It is a few PHP files that run on almost any web hosting plan, and its README explains the setup step by step.
@@ -65,22 +75,60 @@ The interface is a React web app running inside a native Android shell ([Capacit
 
 Your progress is saved every few seconds while you watch, and when you pause or leave the player.
 
+### Website client
+
+The app uses [rezka.js](https://www.npmjs.com/package/rezka.js) for catalogue browsing, search, title and person details, comments and stream decoding. Its Node HTTP client cannot run in a WebView. The adapter in [rezkaTransport.ts](src/core/rezkaTransport.ts) sends requests through the Android session or the Vite preview proxy. Local parsing covers collections, episode lists, extra metadata and incomplete mirror layouts.
+
+The integration pins version 1.0.4 because it imports internal parser modules. Before upgrading, review the Vite transforms for browser compatibility and safe parsing of player arguments, then run `npm test` and `npm run build`.
+
 ## Build it yourself
 
 You need:
 
 - Node.js 24
-- Java 21 or newer
+- JDK 21
 - The Android SDK with Platform 36 and Build Tools 35 (installed with [Android Studio](https://developer.android.com/studio))
 
-Set `ANDROID_HOME` to your SDK folder if it is not in the standard location. Then run:
+Run these commands from the project root. Set `ANDROID_HOME` to your SDK folder if it is outside the standard location. On macOS, select JDK 21 in the current terminal to avoid Gradle compatibility errors with newer Java versions.
+
+```sh
+export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+```
+
+Install dependencies once after cloning and again when the lockfile changes.
 
 ```sh
 npm ci
+```
+
+### Sync and run in Android Studio
+
+```sh
+npm run android:sync
+npx cap open android
+```
+
+`android:sync` builds the web app and copies its assets and Capacitor configuration into the Android project. In Android Studio, select a device or emulator and press **Run ▶**. After editing React, TypeScript or CSS, run `npm run android:sync` again before pressing **Run**. You can leave Android Studio open.
+
+### Build and install a debug APK
+
+```sh
 npm run android:build
 ```
 
-This creates `Rezka-<version>-debug.apk` in the project folder.
+This command includes `android:sync` and runs Gradle. With `REZKA_KEYSTORE` unset, it creates `Rezka-<version>-debug.apk` in the project root.
+
+Start an emulator or connect a device with USB debugging enabled. With Android SDK Platform Tools on your `PATH`, run the following commands to install the debug APK and launch Rezka. The `-r` flag preserves existing app data.
+
+```sh
+adb devices
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n app.rezka.tv/.MainActivity
+```
+
+If multiple devices are listed, add `-s <serial>` immediately after `adb` in both the install and launch commands.
+
+### Build a signed release APK
 
 To build a signed release APK instead, create a keystore once and set these variables before building:
 

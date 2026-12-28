@@ -1,5 +1,5 @@
 import { t } from './i18n';
-import type { Link, Kind } from './types';
+import type { Link, Kind } from './types/types.ts';
 export const kinds = [['','All titles'],['films/','Films'],['series/','Series'],['cartoons/','Animation'],['animation/','Anime']] as const;
 /** The visible name of a content type in the catalogue filters. */
 export function kindLabel(path:string){return ({'':t('All titles'),'films/':t('Films'),'series/':t('Series'),'cartoons/':t('Animation'),'animation/':t('Anime')} as Record<string,string>)[path]||path;}

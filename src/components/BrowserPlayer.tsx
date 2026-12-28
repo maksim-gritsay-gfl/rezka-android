@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import type Hls from 'hls.js';
 import { ChevronLeft, LoaderCircle, Pause, Play, RotateCcw, RotateCw, Settings2 } from 'lucide-react';
-import type { Item, Selection, Source } from '../core/types';
-import { clock, nextEpisode } from '../core/store';
+import type { Item, Selection, Source } from '../core/types/types.ts';
+import { clock, nextEpisode } from '../stores/store';
 import { focus } from '../core/focus';
 import { locale, t, tn } from '../core/i18n';
 import { TVButton } from './TVButton';
-export function BrowserPlayer({item,selection,source,position,quality,autoplay,onProgress,onClose,onNext}:{item:Item;selection:Selection;source:Source;position:number;quality:string;autoplay:boolean;onProgress:(position:number,duration:number)=>void;onClose:()=>void;onNext:(selection:Selection)=>void}) {
+export function BrowserPlayer({item,selection,source,position,quality,autoplay,onProgress,onClose,onNext}:{item:Item;selection:Selection;source:Source;position:number;quality:string;autoplay:boolean;onProgress:(position:number,duration:number,force:boolean)=>void;onClose:()=>void;onNext:(selection:Selection)=>void}) {
   const video=useRef<HTMLVideoElement>(null),initialPosition=useRef(position),sourceIndex=useRef(0);
   const [stream,setStream]=useState(source.streams.find(s=>s.quality===quality)||source.streams[0]);
   const [playing,setPlaying]=useState(false),[time,setTime]=useState(position),[duration,setDuration]=useState(0),[error,setError]=useState(''),[controls,setControls]=useState(true),[showSettings,setShowSettings]=useState(false),[settingsSection,setSettingsSection]=useState<'quality'|'subtitles'|'speed'>(),[speed,setSpeed]=useState(1),[countdown,setCountdown]=useState<number>(),[buffering,setBuffering]=useState(true);
@@ -14,7 +14,7 @@ export function BrowserPlayer({item,selection,source,position,quality,autoplay,o
   const closeRef=useRef(onClose);closeRef.current=onClose;
   const [subtitle,setSubtitle]=useState(source.subtitles.find(track=>track.language===source.defaultSubtitle||track.label===source.defaultSubtitle)?.label||'Off');
   const next=nextEpisode(item,selection),lastInput=useRef(Date.now()),restorePlaying=useRef(true);
-  const flush=()=>{const v=video.current;if(v)progressRef.current(v.currentTime,v.duration);};
+  const flush=()=>{const v=video.current;if(v)progressRef.current(v.currentTime,v.duration,true);};
   const reveal=()=>{lastInput.current=Date.now();setControls(true);};
   useEffect(()=>{
     const v=video.current!;let hls:Hls|undefined;let disposed=false;
@@ -33,14 +33,14 @@ export function BrowserPlayer({item,selection,source,position,quality,autoplay,o
     const failure=()=>{if(disposed)return;if(sourceIndex.current+1<urls.length){initialPosition.current=v.currentTime||initialPosition.current;sourceIndex.current++;load();}else{setBuffering(false);setError(t('This video could not be played. Try another quality or return to the title.'));}};
     const loaded=()=>{v.currentTime=Math.min(initialPosition.current,Math.max(0,v.duration-1));setDuration(v.duration);v.playbackRate=speed;if(restorePlaying.current)v.play().catch(()=>{setPlaying(false);reveal();});};
     v.addEventListener('loadedmetadata',loaded);v.addEventListener('error',failure);load();
-    return ()=>{disposed=true;flush();v.pause();hls?.destroy();v.removeEventListener('loadedmetadata',loaded);v.removeEventListener('error',failure);v.removeAttribute('src');v.load();};
+    return ()=>{disposed=true;progressRef.current(v.currentTime,v.duration,true);v.pause();hls?.destroy();v.removeEventListener('loadedmetadata',loaded);v.removeEventListener('error',failure);v.removeAttribute('src');v.load();};
   },[stream]);
   useEffect(()=>{
-    const v=video.current!;let lastSave=Date.now();const timer=setInterval(()=>{if(Date.now()-lastSave>=5000){flush();lastSave=Date.now();}if(v.paused||showSettings||Date.now()-lastInput.current<5000)return;setControls(false);},1000);
+    const v=video.current!;let lastSave=Date.now();const timer=setInterval(()=>{if(Date.now()-lastSave>=5000){progressRef.current(v.currentTime,v.duration,false);lastSave=Date.now();}if(v.paused||showSettings||Date.now()-lastInput.current<5000)return;setControls(false);},1000);
     const lifecycle=()=>{if(document.hidden){flush();v.pause();setCountdown(undefined);}};
     const key=(event:KeyboardEvent)=>{
       reveal();if(event.key===' '||event.key==='MediaPlayPause'){event.preventDefault();v.paused?v.play().catch(()=>{}):v.pause();}
-      if(event.key==='MediaFastForward'||event.key==='MediaRewind'){event.preventDefault();v.currentTime=Math.max(0,Math.min(v.duration,v.currentTime+(event.key==='MediaFastForward'?10:-10)));flush();}
+      if(event.key==='MediaFastForward'||event.key==='MediaRewind'){event.preventDefault();v.currentTime=Math.max(0,Math.min(v.duration,v.currentTime+(event.key==='MediaFastForward'?10:-10)));progressRef.current(v.currentTime,v.duration,false);}
       if(event.key==='Escape'||event.key==='BrowserBack'){event.preventDefault();event.stopImmediatePropagation();if(settingsSection){setSettingsSection(undefined);setTimeout(()=>focus('settings-quality'),0);}else if(showSettings){setShowSettings(false);setTimeout(()=>focus('player-settings'),0);}else{flush();closeRef.current();}}
     };
     window.addEventListener('keydown',key,true);window.addEventListener('pagehide',flush);document.addEventListener('visibilitychange',lifecycle);
@@ -50,7 +50,7 @@ export function BrowserPlayer({item,selection,source,position,quality,autoplay,o
   useEffect(()=>{if(video.current)video.current.playbackRate=speed;},[speed,stream]);
   useEffect(()=>{const tracks=video.current?.textTracks;if(tracks)for(const track of tracks)track.mode=track.label===subtitle?'showing':'disabled';},[subtitle,stream]);
   useEffect(()=>{if(countdown===undefined)return;if(countdown===0){if(next)onNext(next);return;}const timer=setTimeout(()=>setCountdown(countdown-1),1000);return ()=>clearTimeout(timer);},[countdown]);
-  const skip=(seconds:number)=>{const v=video.current!;v.currentTime=Math.max(0,Math.min(v.duration||0,v.currentTime+seconds));flush();reveal();};
+  const skip=(seconds:number)=>{const v=video.current!;v.currentTime=Math.max(0,Math.min(v.duration||0,v.currentTime+seconds));progressRef.current(v.currentTime,v.duration,false);reveal();};
   return <div className="player" data-focus-scope="active" onMouseMove={reveal}>
     <video ref={video} onTimeUpdate={()=>setTime(video.current?.currentTime||0)} onPlay={()=>setPlaying(true)} onPause={()=>{setPlaying(false);flush();}} onEnded={()=>{flush();setBuffering(false);if(autoplay&&next)setCountdown(5);else reveal();}} onLoadStart={()=>setBuffering(true)} onWaiting={()=>setBuffering(true)} onSeeking={()=>setBuffering(true)} onSeeked={()=>setBuffering(false)} onCanPlay={()=>setBuffering(false)} onPlaying={()=>setBuffering(false)} playsInline>
       {source.subtitles.map(track=><track key={track.url} src={track.url} kind="subtitles" label={track.label} srcLang={track.language} default={track.language===source.defaultSubtitle||track.label===source.defaultSubtitle}/>)}
