@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<merge xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="@drawable/playback_scrim"
+        android:orientation="vertical"
+        android:paddingStart="24dp"
+        android:paddingTop="32dp"
+        android:paddingEnd="24dp"
+        android:paddingBottom="12dp">
+
+        <TextView
+            android:id="@+id/playback_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textColor="@android:color/white"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/playback_metadata"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#D4D7E0"
+            android:textSize="14sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <ImageButton android:id="@id/exo_play_pause" style="@style/PlaybackIconButton" />
+            <ImageButton android:id="@id/exo_rew" style="@style/PlaybackIconButton" />
+            <ImageButton android:id="@id/exo_ffwd" style="@style/PlaybackIconButton" />
+
+            <ImageButton
+                android:id="@+id/playback_previous_episode"
+                style="@style/PlaybackIconButton"
+                android:contentDescription="@string/previous_episode"
+                android:src="@drawable/exo_styled_controls_previous" />
+
+            <ImageButton
+                android:id="@+id/playback_next_episode"
+                style="@style/PlaybackIconButton"
+                android:contentDescription="@string/next_episode"
+                android:src="@drawable/exo_styled_controls_next" />
+        </LinearLayout>
+
+        <androidx.media3.ui.DefaultTimeBar
+            android:id="@id/exo_progress"
+            android:layout_width="match_parent"
+            android:layout_height="28dp"
+            app:bar_height="4dp"
+            app:played_color="#FF606D"
+            app:scrubber_color="#FFFFFF" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/playback_subtitles"
+                style="@style/PlaybackIconButton"
+                android:contentDescription="@string/subtitles"
+                android:src="@drawable/exo_styled_controls_subtitle_on" />
+
+            <TextView
+                android:id="@+id/playback_quality"
+                style="@style/PlaybackIconButton"
+                android:contentDescription="@string/video_quality"
+                android:gravity="center"
+                android:text="@string/playback_hq"
+                android:textColor="@android:color/white"
+                android:textStyle="bold" />
+
+            <ImageButton
+                android:id="@+id/playback_speed"
+                style="@style/PlaybackIconButton"
+                android:contentDescription="@string/playback_speed"
+                android:src="@drawable/exo_styled_controls_speed" />
+
+            <ImageButton
+                android:id="@+id/playback_settings"
+                style="@style/PlaybackIconButton"
+                android:contentDescription="@string/playback_settings"
+                android:src="@drawable/exo_styled_controls_settings" />
+
+            <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+
+            <TextView android:id="@id/exo_position" style="@style/ExoStyledControls.TimeText.Position" />
+            <TextView style="@style/ExoStyledControls.TimeText.Separator" android:text="@string/playback_time_separator" />
+            <TextView android:id="@id/exo_duration" style="@style/ExoStyledControls.TimeText.Duration" />
+        </LinearLayout>
+    </LinearLayout>
+</merge>

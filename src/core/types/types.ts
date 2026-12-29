@@ -33,6 +33,8 @@ export interface Settings {
   excludedCountries: string[]; reducedMotion: boolean;
   /** Address of the user's own sync server. Empty turns sync off. */
   syncServer: string;
+  /** TMDB read token or API key. An empty value disables the build default. */
+  tmdbReadAccessToken?: string;
   /** Interface language. `system` follows the device language. */
   language: 'system' | 'en' | 'ru' | 'uk';
 }

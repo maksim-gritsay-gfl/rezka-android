@@ -60,6 +60,39 @@ describe('catalogue and title cache behavior', () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
+  it('shares a pending details request while keeping watch markers private', async () => {
+    const detailHTML = `<div class="b-post__title"><h1>A series</h1></div>
+      <table class="b-post__schedule_table"><tr><td class="td-1">1 сезон 2 серия</td>
+      <td><i class="watch-episode-action watched"></i></td></tr></table>`;
+    const { source, request } = liveSource(detailHTML);
+    const [publicDetails, freshDetails] = await Promise.all([source.details(film), source.details(film, {fresh:true})]);
+
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(publicDetails.episodeMarkers).toBeUndefined();
+    expect(freshDetails.episodeMarkers).toMatchObject([{season:'1', episode:'2', watched:true}]);
+    await source.details(film, {fresh:true});
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('prefetches details and the preferred episode list using quiet requests', async () => {
+    const html = `<div class="b-post__title"><h1>A series</h1></div>
+      <li class="b-translator__item active" data-translator_id="5">Default</li>
+      <li class="b-translator__item" data-translator_id="7">Dub</li>
+      <script>initCDNSeriesEvents(42,5);</script>`;
+    const {source, request} = liveSource(html);
+    request.mockImplementation(async (url, form) => ({status:200, url, text:form ? JSON.stringify({
+      success:true,
+      episodes:'<li class="b-simple_episode__item" data-season_id="1" data-episode_id="2">Second</li>'
+    }) : html}));
+
+    const cached = await source.prefetchDetails(film, '7');
+
+    expect(cached.episodeTranslator).toBe('7');
+    expect(cached.title.seasons?.[0].episodes[0].title).toBe('Second');
+    expect(request.mock.calls).toHaveLength(2);
+    expect(request.mock.calls.every(call => call[4] === true)).toBe(true);
+  });
+
   it('drops failed catalogue entries so a later retry can fetch again', async () => {
     const { source, request } = liveSource('<html>no title cards</html>');
     await expect(source.catalogue('/films/')).rejects.toThrow('catalogue could not be read');

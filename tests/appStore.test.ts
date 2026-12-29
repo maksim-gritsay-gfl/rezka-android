@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createAppStore } from '../src/stores/appStore';
 import { ContentSource } from '../src/core/source';
-import { defaults, loadState, saveState } from '../src/stores/store';
+import { defaults, loadState, recordProgress, saveState } from '../src/stores/store';
 import type { Item } from '../src/core/types/types.ts';
 
 const mirror='https://rezka.example/';
@@ -44,4 +44,30 @@ it('bypasses prefetched details and reads changed markers on every entry',async(
   watched=false;
   expect((await source.details(item,{fresh:true})).episodeMarkers?.[0].watched).toBe(false);
   expect(request).toHaveBeenCalledTimes(3);
+});
+
+it('persists active details with their markers, updates them and removes finished titles', () => {
+  const saved = {season:'1', episode:'2', translator:'dub'};
+  const history = recordProgress([], item, saved, 30, 120);
+  const websiteItem = {...item, id:'78', page:mirror+'series/78-example.html'};
+  saveState({...defaults, settings, history,
+    websiteHistory:{mirror, fetchedAt:100, rows:[{item:websiteItem, updatedAt:100}]}});
+  const store = createAppStore();
+  store.getState().rememberTitle(mirror, {...item, synopsis:'Cached details',
+    episodeMarkers:[{season:'1', episode:'1', watched:true}]}, 'dub');
+  store.getState().rememberTitle(mirror, {...websiteItem, synopsis:'Website details'});
+  store.getState().rememberTitle(mirror, {...item, id:'79', synopsis:'Never watched'});
+
+  const reopened = createAppStore();
+  expect(reopened.getState().titles.get('77')).toMatchObject({
+    item:{synopsis:'Cached details'}, markers:[{season:'1', episode:'1', watched:true}], episodeTranslator:'dub'
+  });
+  expect(reopened.getState().titles.get('78')?.item.synopsis).toBe('Website details');
+  expect(reopened.getState().titles.has('79')).toBe(false);
+  reopened.getState().rememberTitle(mirror, {...item, synopsis:'Fresh details', episodeMarkers:[]}, 'dub');
+  expect(createAppStore().getState().titles.get('77')).toMatchObject({item:{synopsis:'Fresh details'}, markers:[]});
+  reopened.getState().commit(state=>({...state, history:recordProgress(state.history,item,saved,120,120)}));
+  expect(createAppStore().getState().titles.has('77')).toBe(false);
+  reopened.getState().resetAccount();
+  expect(createAppStore().getState().titles.size).toBe(0);
 });

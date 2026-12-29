@@ -48,11 +48,14 @@ export function latestWatchRecord(history: WatchRecord[], item: Item | string): 
 export function continueWatching(history: WatchRecord[]) {
   return mergeContinueWatching(history, []).map(row => row.record!);
 }
-export function nextEpisode(item: Item, selection: Selection): Selection | undefined {
+export function adjacentEpisode(item: Item, selection: Selection, direction: 'previous' | 'next'): Selection | undefined {
   const episodes = item.seasons?.flatMap(s=>s.episodes) || [];
   const index = episodes.findIndex(e=>e.season===selection.season && e.id===selection.episode);
-  const next = index>=0 ? episodes[index+1] : undefined;
-  return next ? {...selection,season:next.season,episode:next.id} : undefined;
+  const episode = index >= 0 ? episodes[index + (direction === 'next' ? 1 : -1)] : undefined;
+  return episode ? {...selection, season: episode.season, episode: episode.id} : undefined;
+}
+export function nextEpisode(item: Item, selection: Selection): Selection | undefined {
+  return adjacentEpisode(item, selection, 'next');
 }
 export function clock(seconds: number): string {
   const value = Math.max(0, Math.floor(Number.isFinite(seconds)?seconds:0));

@@ -69,6 +69,28 @@ describe('Rezka parity',()=>{
   it('finds a fallback translation in player initialization',()=>{expect(parseDetails('<div class="b-post__title"><span itemprop="name">A film</span></div><script>initCDNMoviesEvents(42,5);</script>','https://rezka.example/films/42-a.html',film).translators?.[0].id).toBe('5');});
   it('detects verification without treating it as an empty catalogue',()=>{expect(()=>parseCatalogue('<html>anubis_challenge</html>','https://rezka.example')).toThrow(VerificationRequired);});
   it('parses episodes across separate fragments without duplicates',()=>{expect(parseSeasons('<li class="b-simple_season__item" data-tab_id="2">Two</li>','<li class="b-simple_episode__item" data-season_id="2" data-episode_id="4">Four</li>')[0].episodes[0]).toEqual({id:'4',season:'2',title:'Four'});});
+  it('uses Rezka schedule titles for the matching episodes before and after an audio change', async () => {
+    const seasonsHTML = `
+      <li class="b-simple_season__item" data-tab_id="1">Season 1</li>
+      <li class="b-simple_season__item" data-tab_id="2">Season 2</li>`;
+    const episodesHTML = `
+      <li class="b-simple_episode__item" data-season_id="1" data-episode_id="01">1 серия</li>
+      <li class="b-simple_episode__item" data-season_id="1" data-episode_id="2">2 серия</li>
+      <li class="b-simple_episode__item" data-season_id="2" data-episode_id="1">1 серия</li>`;
+    const html = `<div class="b-post__title"><h1>A series</h1></div>${seasonsHTML}${episodesHTML}
+      <table class="b-post__schedule_list">
+        <tr><td class="td-1">1 сезон 1 серия</td><td class="td-2"><b>Under Cover</b></td></tr>
+        <tr><td class="td-1">1 сезон 2 серия</td><td class="td-2"><b> </b></td></tr>
+        <tr><td class="td-1">2 сезон 1 серия</td><td class="td-2"><b>The Return</b></td></tr>
+      </table>`;
+    const detail = parseDetails(html, 'https://rezka.example/series/7-a.html', series);
+    const titles = (seasons: NonNullable<Item['seasons']>) => seasons.map(season => season.episodes.map(episode => episode.title));
+    expect(titles(detail.seasons!)).toEqual([['Under Cover', '2 серия'], ['The Return']]);
+
+    const source = new ContentSource(structuredClone(defaults.settings));
+    source.ajax = async () => ({ seasons: seasonsHTML, episodes: episodesHTML });
+    expect(titles(await source.episodes(detail, '5'))).toEqual([['Under Cover', '2 серия'], ['The Return']]);
+  });
   it('parses nested comment wrappers once',()=>{const html='<li class="comments-tree-item" data-id="9"><div id="comment-id-9"><div class="message"><div class="info"><span class="name">Ada</span><span class="date">Today</span></div><div class="text">Good story</div></div></div></li>';expect(parseComments(html,'https://rezka.example').comments).toHaveLength(1);});
   it('chooses get_movie with default episode one for films and get_stream for series',async()=>{
     const source=new ContentSource(structuredClone(defaults.settings));const forms:Record<string,string>[]=[];

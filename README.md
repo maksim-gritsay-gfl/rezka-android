@@ -81,6 +81,14 @@ The app uses [rezka.js](https://www.npmjs.com/package/rezka.js) for catalogue br
 
 The integration pins version 1.0.4 because it imports internal parser modules. Before upgrading, review the Vite transforms for browser compatibility and safe parsing of player arguments, then run `npm test` and `npm run build`.
 
+### Episode thumbnails (optional)
+
+Episode cards show the main catalogue image by default. To load episode stills in the live catalogue, paste your TMDB **API Read Access Token** or **API Key** into **Settings → Episode thumbnails** and select **Apply**. The app saves the credential on this device. Leave the field empty and select **Apply** to return to the main image. [TMDB API account settings](https://www.themoviedb.org/settings/api)
+
+For a personal build, set `VITE_TMDB_READ_ACCESS_TOKEN` or `TMDB_API_KEY` in the git-ignored `.env.local` file before starting Vite or building the app. If both are set, the read access token is the default. Settings can override the default. Vite embeds the selected credential in the app, so use the Settings field for builds you distribute.
+
+Episode cards use TMDB stills when available, then fall back to the TMDB series backdrop or the catalogue artwork. This product uses the TMDB API but is not endorsed or certified by TMDB.
+
 ## Build it yourself
 
 You need:
@@ -148,7 +156,9 @@ npm ci
 npm run dev
 ```
 
-Then open http://127.0.0.1:5173/?preview=1. Arrow keys move, Enter selects, Escape goes back. Preview mode uses sample titles. You can switch to the live catalogue in Settings, but website checks only work in the Android app.
+Open http://127.0.0.1:5173/?preview=1 for sample titles, or open http://127.0.0.1:5173/ and select **Live catalogue** in Settings. Arrow keys move, Enter selects, and Escape goes back.
+
+When `rezka.ag` asks for verification in the local web app, install the companion in Chrome. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select this repository's `web-extension` folder. Reload the local app, select `rezka.ag` under **Mirror domain**, and click **Continue verification** when prompted. Complete the check in the mirror tab, then return to the app and select **Try again**. Keep the mirror tab open while browsing. The companion uses that tab's browser session for catalogue and other title lookups. It supports `rezka.ag` and the local development app on port 5173. The website account and history sync still use the existing proxy.
 
 ### Run it in the Android TV emulator
 

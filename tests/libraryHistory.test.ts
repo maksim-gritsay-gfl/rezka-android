@@ -20,6 +20,31 @@ afterEach(()=>{
   localStorage.clear();
 });
 
+it('removes only a checked Watch Later bookmark and skips the toggle on retry', async () => {
+  vi.mocked(rezkaAccount).mockResolvedValue(true);
+  const source = new ContentSource(defaults.settings);
+  let checked = true;
+  const request = vi.spyOn(source, 'request').mockImplementation(async (url, form) => {
+    if (new URL(url).pathname === '/favorites/') return {url, status:200, text:`
+      <a class="b-favorites_content__cats_list_link" href="/favorites/10/"><span class="name">Watching</span></a>
+      <a class="b-favorites_content__cats_list_link" href="/favorites/20/"><span class="name">Watch Later</span></a>`};
+    if (form) {
+      checked = false;
+      return {url, status:200, text:'{"success":true}'};
+    }
+    return {url, status:200, text:`<div id="user-favorites-holder" data-post_id="42">
+      <input class="user-fav-check" value="10" checked>
+      <input class="user-fav-check" value="20" ${checked ? 'checked' : ''}>
+    </div>`};
+  });
+
+  await expect(Promise.all([source.removeWatchLater(item), source.removeWatchLater(item)])).resolves.toEqual(['done', 'done']);
+  await expect(source.removeWatchLater(item)).resolves.toBe('done');
+  expect(request.mock.calls.filter(call=>call[1]).map(([url, form])=>[new URL(url).pathname, form])).toEqual([
+    ['/ajax/favorites/', {post_id:'42', cat_id:'20', action:'add_post'}]
+  ]);
+});
+
 it('keeps complete local history alongside website progress without duplicating titles',()=>{
   const rows=mergeViewingHistory([completed],[row,row,{item:completed.item,updatedAt:500}]);
   expect(rows.map(r=>r.item.id)).toEqual(['42','7']);
@@ -105,7 +130,7 @@ it('refreshes on app open and resume but not title entry or back navigation',asy
   }
 });
 
-it('shows website episode checkmarks and the selected History tab',async()=>{
+it('shows full episode progress for website watch status and scrolls to the first unseen episode',async()=>{
   vi.stubGlobal('CSS',{escape:(value:string)=>value});
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
   vi.stubGlobal('IntersectionObserver',class {observe(){} disconnect(){}});
@@ -115,6 +140,10 @@ it('shows website episode checkmarks and the selected History tab',async()=>{
   vi.spyOn(ContentSource.prototype,'catalogue').mockResolvedValue({items:[],categories:[],hasNext:false});
   vi.spyOn(ContentSource.prototype,'continueWatching').mockImplementation(async signedIn=>{signedIn?.();return [{...row,item:series,info:'1 сезон 3 серия (LostFilm)',watched:true}];});
   const details=vi.spyOn(ContentSource.prototype,'details').mockResolvedValue({...series,episodeMarkers:[{season:'1',episode:'2',watched:true}]});
+  vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) {
+    const episode = this.dataset.focusId?.match(/^episode-1-(\d+)$/);
+    return episode ? 24 + (Number(episode[1]) - 1) * 250 : 0;
+  });
   const container=document.createElement('div');
   document.body.append(container);
   const root=createRoot(container);
@@ -126,10 +155,14 @@ it('shows website episode checkmarks and the selected History tab',async()=>{
     expect(button('history-42')?.querySelector('.watched-check')).toBeTruthy();
     await act(async()=>button('history-42')!.click());
     expect(details).toHaveBeenCalledWith(series,{fresh:true});
-    expect(button('episode-1-1')?.querySelector('.watched-check.inferred')).toBeTruthy();
-    expect(button('episode-1-2')?.getAttribute('aria-label')).toContain('Watched');
-    expect(button('episode-1-2')?.querySelector('.watched-check')).toBeTruthy();
-    expect(button('episode-1-3')?.querySelector('.watched-check')).toBeNull();
+    for (const id of ['episode-1-1', 'episode-1-2']) {
+      expect(button(id)?.getAttribute('aria-label')).toContain('Watched');
+      expect(button(id)?.querySelector('.watched-check')).toBeNull();
+      expect(button(id)?.querySelector<HTMLElement>('.watch-progress > span')?.style.width).toBe('100%');
+    }
+    expect(button('episode-1-3')?.querySelector('.watch-progress')).toBeNull();
+    expect(button('episode-1-3')?.getAttribute('aria-pressed')).toBe('true');
+    expect(container.querySelector('.episode-track')?.scrollLeft).toBe(500);
   }finally{
     await act(async()=>root.unmount());
     container.remove();

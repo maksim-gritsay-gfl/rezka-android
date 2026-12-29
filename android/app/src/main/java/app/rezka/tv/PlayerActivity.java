@@ -13,7 +13,6 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
-import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -43,9 +42,9 @@ import java.util.Map;
 
 @androidx.annotation.OptIn(markerClass=androidx.media3.common.util.UnstableApi.class)
 public class PlayerActivity extends AppCompatActivity {
-    private ExoPlayer player;private PlayerView view;private BufferingRing buffering;private MediaSession session;private DefaultTimeBar timeBar;private View settingsButton;private Dialog settingsDialog;
+    private ExoPlayer player;private PlayerView view;private BufferingRing buffering;private MediaSession session;private DefaultTimeBar timeBar;private View settingsAnchor;private Dialog settingsDialog;
     private JSONObject payload,record,source;private JSONArray streams;private int quality=0,alternative=0;
-    private boolean ended=false,closing=false,testTimerStarted=false;private String error;private long savedPosition;private double savedDuration;
+    private boolean ended=false,closing=false,testTimerStarted=false;private String error,episodeDirection;private int revealKey=KeyEvent.KEYCODE_UNKNOWN;private long savedPosition;private double savedDuration;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private RezkaProgress websiteProgress;
     private final Runnable checkpoint=new Runnable(){public void run(){persist(false);handler.postDelayed(this,5000);}};
@@ -59,8 +58,16 @@ public class PlayerActivity extends AppCompatActivity {
             payload=new JSONObject(getIntent().getStringExtra("payload"));record=payload.getJSONObject("record");source=payload.getJSONObject("source");streams=source.getJSONArray("streams");savedPosition=(long)(payload.optDouble("position",0)*1000);
             websiteProgress=new RezkaProgress(payload.optJSONObject("progressTarget"),android.os.SystemClock.elapsedRealtime(),getIntent().getParcelableExtra("historyReceiver"));
             String preferred=payload.optString("quality","1080p");for(int i=0;i<streams.length();i++)if(streams.getJSONObject(i).optString("quality").equals(preferred))quality=i;
-            FrameLayout root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);view=new PlayerView(this);view.setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER);view.setShowFastForwardButton(true);view.setShowRewindButton(true);view.setShowSubtitleButton(false);view.setShowNextButton(false);view.setShowPreviousButton(false);view.setControllerShowTimeoutMs(5000);view.setKeepContentOnPlayerReset(true);root.addView(view,new FrameLayout.LayoutParams(-1,-1));
-            // Media3 draws its own spinner beneath the play button, so ours sits above the controls and surrounds that button.
+            FrameLayout root = new FrameLayout(this);
+            root.setBackgroundColor(Color.BLACK);
+            view = (PlayerView) getLayoutInflater().inflate(R.layout.playback_view, root, false);
+            view.setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER);
+            view.setShowFastForwardButton(true);
+            view.setShowRewindButton(true);
+            view.setKeepContentOnPlayerReset(true);
+            view.setOnClickListener(v -> view.showController());
+            root.addView(view);
+            // Keep the buffering indicator independent of the playback controls.
             buffering=new BufferingRing(this);buffering.setContentDescription(getString(R.string.loading_video));root.addView(buffering,new FrameLayout.LayoutParams(dp(64),dp(64),Gravity.CENTER));
             if(!DeviceProfile.isTV(this)){
                 android.widget.ImageButton back=new android.widget.ImageButton(this);back.setImageResource(R.drawable.ic_touch_back);back.setContentDescription(getString(R.string.back_to_title));back.setPadding(dp(12),dp(12),dp(12),dp(12));back.setBackground(TVControls.buttonBackground(this));FrameLayout.LayoutParams backLayout=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.TOP|Gravity.START);backLayout.setMargins(dp(16),dp(12),0,0);root.addView(back,backLayout);back.setOnClickListener(v->close());view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener)visibility->{back.setVisibility(visibility);buffering.setBackdrop(visibility!=View.VISIBLE);});
@@ -68,10 +75,11 @@ public class PlayerActivity extends AppCompatActivity {
             }
             else view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener)visibility->buffering.setBackdrop(visibility!=View.VISIBLE));
             setContentView(root);
-            replaceTimeSeparator(view);
-            timeBar=view.findViewById(androidx.media3.ui.R.id.exo_progress);if(timeBar!=null)timeBar.setKeyTimeIncrement(10000);
-            settingsButton=view.findViewById(androidx.media3.ui.R.id.exo_settings);if(settingsButton!=null){settingsButton.setContentDescription(getString(R.string.playback_settings));settingsButton.setOnClickListener(v->showSettings());}
-            buildPlayer();view.requestFocus();handler.postDelayed(checkpoint,5000);
+            setupPlaybackControls();
+            buildPlayer();
+            view.requestFocus();
+            view.showController();
+            handler.postDelayed(checkpoint,5000);
         }catch(Exception e){error=getString(R.string.video_open_failed,String.valueOf(e.getMessage()));close();}
     }
     private Map<String,String> headers() throws Exception {Map<String,String> result=new HashMap<>();JSONObject object=source.optJSONObject("headers");if(object!=null)for(var keys=object.keys();keys.hasNext();){String key=keys.next();result.put(key,object.getString(key));}return result;}
@@ -114,9 +122,52 @@ public class PlayerActivity extends AppCompatActivity {
         else buffering.setVisibility(View.GONE);
     }
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
-    private void replaceTimeSeparator(View root){if(root instanceof TextView label&&label.getText().toString().trim().equals("\u00b7"))label.setText(getString(R.string.time_separator));if(root instanceof android.view.ViewGroup group)for(int i=0;i<group.getChildCount();i++)replaceTimeSeparator(group.getChildAt(i));}
+    private void setupPlaybackControls() throws Exception {
+        JSONObject heading = payload.optJSONObject("heading");
+        TextView title = view.findViewById(R.id.playback_title);
+        title.setText(heading == null ? record.getJSONObject("item").optString("title") : heading.optString("title"));
+        TextView metadata = view.findViewById(R.id.playback_metadata);
+        String facts = heading == null ? "" : heading.optString("metadata");
+        metadata.setText(facts);
+        metadata.setVisibility(facts.isEmpty() ? View.GONE : View.VISIBLE);
+
+        timeBar = view.findViewById(androidx.media3.ui.R.id.exo_progress);
+        timeBar.setKeyTimeIncrement(10000);
+        int[] transportButtons = {
+            androidx.media3.ui.R.id.exo_play_pause,
+            androidx.media3.ui.R.id.exo_rew,
+            androidx.media3.ui.R.id.exo_ffwd
+        };
+        for (int id : transportButtons) view.findViewById(id).setBackground(TVControls.buttonBackground(this));
+        bindEpisodeButton(R.id.playback_previous_episode, "hasPreviousEpisode", "previous");
+        bindEpisodeButton(R.id.playback_next_episode, "hasNextEpisode", "next");
+        bindSettingsButton(R.id.playback_subtitles, () -> chooseTrack(C.TRACK_TYPE_TEXT, null));
+        bindSettingsButton(R.id.playback_quality, () -> chooseQuality(null));
+        bindSettingsButton(R.id.playback_speed, () -> chooseSpeed(null));
+        bindSettingsButton(R.id.playback_settings, this::showSettings);
+    }
+    private void bindEpisodeButton(int id, String availability, String direction) {
+        View button = view.findViewById(id);
+        button.setVisibility(record.has("episode") ? View.VISIBLE : View.GONE);
+        button.setEnabled(payload.optBoolean(availability));
+        button.setAlpha(button.isEnabled() ? 1f : .35f);
+        button.setBackground(TVControls.buttonBackground(this));
+        button.setOnClickListener(v -> {
+            episodeDirection = direction;
+            close();
+        });
+    }
+    private void bindSettingsButton(int id, Runnable open) {
+        View button = view.findViewById(id);
+        button.setBackground(TVControls.buttonBackground(this));
+        button.setOnClickListener(v -> {
+            if (player == null || closing) return;
+            settingsAnchor = v;
+            open.run();
+        });
+    }
     private TextView settingsText(String text,int size){TextView label=new TextView(this);label.setText(text);label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,size);label.setTextColor(Color.WHITE);label.setIncludeFontPadding(false);label.setSingleLine(true);label.setEllipsize(android.text.TextUtils.TruncateAt.END);return label;}
-    private void openSettings(String title,boolean summary,List<String> labels,int selected,java.util.function.IntConsumer choose){
+    private void openSettings(String title,boolean summary,List<String> labels,int selected,java.util.function.IntConsumer choose,Runnable backAction){
         if(player==null||closing)return;
         if(settingsDialog!=null){settingsDialog.setOnDismissListener(null);settingsDialog.dismiss();}
         Dialog dialog=new Dialog(this);settingsDialog=dialog;
@@ -132,30 +183,35 @@ public class PlayerActivity extends AppCompatActivity {
             else{TextView option=settingsText(labels.get(i),15);option.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);option.setPadding(dp(14),0,dp(14),0);button=option;}
             button.setId(View.generateViewId());button.setFocusable(true);button.setFocusableInTouchMode(true);button.setClickable(true);button.setSelected(i==selected);button.setContentDescription(i==selected?getString(R.string.selected_choice,labels.get(i)):labels.get(i));button.setBackground(TVControls.buttonBackground(this));LinearLayout.LayoutParams rowLayout=new LinearLayout.LayoutParams(-1,dp(summary?rowHeight:40));rowLayout.bottomMargin=dp(summary?6:4);choices.addView(button,rowLayout);buttons.add(button);button.setOnClickListener(v->choose.accept(index));
         }
-        TextView back=settingsText(getString(summary?R.string.done:R.string.back_to_settings),15);back.setId(View.generateViewId());back.setGravity(Gravity.CENTER);back.setFocusable(true);back.setFocusableInTouchMode(true);back.setClickable(true);back.setBackground(TVControls.buttonBackground(this));back.setOnClickListener(v->{if(summary)dialog.dismiss();else showSettings();});LinearLayout.LayoutParams backLayout=new LinearLayout.LayoutParams(-1,dp(40));backLayout.topMargin=dp(12);panel.addView(back,backLayout);
+        TextView back=settingsText(getString(backAction==null?R.string.done:R.string.back_to_settings),15);back.setId(View.generateViewId());back.setGravity(Gravity.CENTER);back.setFocusable(true);back.setFocusableInTouchMode(true);back.setClickable(true);back.setBackground(TVControls.buttonBackground(this));back.setOnClickListener(v->{if(backAction==null)dialog.dismiss();else backAction.run();});LinearLayout.LayoutParams backLayout=new LinearLayout.LayoutParams(-1,dp(40));backLayout.topMargin=dp(12);panel.addView(back,backLayout);
         for(int i=0;i<buttons.size();i++){View button=buttons.get(i);button.setNextFocusUpId(buttons.get(Math.max(0,i-1)).getId());button.setNextFocusDownId(i<buttons.size()-1?buttons.get(i+1).getId():back.getId());button.setNextFocusLeftId(button.getId());button.setNextFocusRightId(button.getId());}
         if(!buttons.isEmpty())back.setNextFocusUpId(buttons.get(buttons.size()-1).getId());back.setNextFocusDownId(back.getId());
-        dialog.setOnKeyListener((ignored,key,event)->{if(key!=KeyEvent.KEYCODE_BACK)return false;if(event.getAction()==KeyEvent.ACTION_UP){if(summary)dialog.dismiss();else showSettings();}return true;});
-        dialog.setContentView(panel);dialog.setOnDismissListener(ignored->{settingsDialog=null;if(view!=null){view.showController();if(settingsButton!=null)settingsButton.requestFocus();}});dialog.show();
+        dialog.setOnKeyListener((ignored,key,event)->{if(key!=KeyEvent.KEYCODE_BACK)return false;if(event.getAction()==KeyEvent.ACTION_UP){if(backAction==null)dialog.dismiss();else backAction.run();}return true;});
+        dialog.setContentView(panel);dialog.setOnDismissListener(ignored->{settingsDialog=null;if(view!=null){view.showController();if(settingsAnchor!=null)settingsAnchor.requestFocus();}});dialog.show();
         android.view.Window window=dialog.getWindow();if(window!=null){window.setBackgroundDrawableResource(android.R.color.transparent);window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);WindowManager.LayoutParams params=window.getAttributes();params.dimAmount=.4f;params.gravity=Gravity.END|Gravity.CENTER_VERTICAL;params.x=dp(touch?16:28);window.setAttributes(params);int availableHeight=getWindow().getDecorView().getHeight();if(availableHeight<=0)availableHeight=getResources().getDisplayMetrics().heightPixels;window.setLayout(Math.min(dp(360),getResources().getDisplayMetrics().widthPixels-dp(touch?32:56)),summary?WindowManager.LayoutParams.WRAP_CONTENT:Math.min(dp(122+labels.size()*44),availableHeight-dp(48)));}
         if(!touch&&!buttons.isEmpty())panel.post(()->buttons.get(Math.max(0,Math.min(selected,buttons.size()-1))).requestFocus());
     }
     private void showSettings(){
-        try{List<String> labels=new ArrayList<>();labels.add(getString(R.string.video_quality)+"\n"+streams.getJSONObject(quality).optString("quality"));labels.add(getString(R.string.audio)+"\n"+selectedTrack(C.TRACK_TYPE_AUDIO));labels.add(getString(R.string.subtitles)+"\n"+selectedTrack(C.TRACK_TYPE_TEXT));labels.add(getString(R.string.playback_speed)+"\n"+speedLabel(player.getPlaybackParameters().speed));openSettings(getString(R.string.playback_settings),true,labels,-1,index->{if(index==0)chooseQuality();else if(index==1)chooseTrack(C.TRACK_TYPE_AUDIO);else if(index==2)chooseTrack(C.TRACK_TYPE_TEXT);else chooseSpeed();});}catch(Exception ignored){}
+        try{List<String> labels=new ArrayList<>();labels.add(getString(R.string.video_quality)+"\n"+streams.getJSONObject(quality).optString("quality"));labels.add(getString(R.string.audio)+"\n"+selectedTrack(C.TRACK_TYPE_AUDIO));labels.add(getString(R.string.subtitles)+"\n"+selectedTrack(C.TRACK_TYPE_TEXT));labels.add(getString(R.string.playback_speed)+"\n"+speedLabel(player.getPlaybackParameters().speed));openSettings(getString(R.string.playback_settings),true,labels,-1,index->{if(index==0)chooseQuality(this::showSettings);else if(index==1)chooseTrack(C.TRACK_TYPE_AUDIO,this::showSettings);else if(index==2)chooseTrack(C.TRACK_TYPE_TEXT,this::showSettings);else chooseSpeed(this::showSettings);},null);}catch(Exception ignored){}
     }
     private String speedLabel(float speed){if(speed==1f)return getString(R.string.normal_speed);java.text.NumberFormat number=java.text.NumberFormat.getNumberInstance(Locales.current(this));number.setMaximumFractionDigits(2);return getString(R.string.speed_times,number.format(speed));}
     private String trackLabel(androidx.media3.common.Format format,int index){if(format.label!=null&&!format.label.isEmpty())return format.label;if(format.language!=null&&!format.language.equals("und")){java.util.Locale locale=Locales.current(this);String name=java.util.Locale.forLanguageTag(format.language).getDisplayLanguage(locale);if(!name.isEmpty())return name.substring(0,1).toUpperCase(locale)+name.substring(1);}return getString(R.string.track_number,index+1);}
     private String selectedTrack(int type){if(trackOff(type))return getString(R.string.off);for(Tracks.Group group:player.getCurrentTracks().getGroups())if(group.getType()==type)for(int i=0;i<group.length;i++)if(group.isTrackSelected(i))return trackLabel(group.getTrackFormat(i),i);return getString(R.string.default_track);}
     /** True when the track type is turned off, or when no subtitle track is selected. */
     private boolean trackOff(int type){if(player.getTrackSelectionParameters().disabledTrackTypes.contains(type))return true;if(type!=C.TRACK_TYPE_TEXT)return false;for(Tracks.Group group:player.getCurrentTracks().getGroups())if(group.getType()==type&&group.isSelected())return false;return true;}
-    private void chooseQuality(){try{List<String> labels=new ArrayList<>();for(int i=0;i<streams.length();i++)labels.add(streams.getJSONObject(i).optString("quality"));openSettings(getString(R.string.video_quality),false,labels,quality,index->{if(index!=quality){quality=index;alternative=0;try{buildPlayer();}catch(Exception e){error=getString(R.string.quality_play_failed);close();}}showSettings();});}catch(Exception ignored){}}
-    private void chooseSpeed(){float[] speeds={.5f,.75f,1f,1.25f,1.5f,2f};List<String> labels=new ArrayList<>();int selected=2;for(int i=0;i<speeds.length;i++){labels.add(speedLabel(speeds[i]));if(Math.abs(player.getPlaybackParameters().speed-speeds[i])<.01f)selected=i;}openSettings(getString(R.string.playback_speed),false,labels,selected,index->{player.setPlaybackSpeed(speeds[index]);showSettings();});}
-    private void chooseTrack(int type){
+    private void chooseQuality(Runnable backAction){try{List<String> labels=new ArrayList<>();for(int i=0;i<streams.length();i++)labels.add(streams.getJSONObject(i).optString("quality"));openSettings(getString(R.string.video_quality),false,labels,quality,index->{if(index!=quality){quality=index;alternative=0;try{buildPlayer();}catch(Exception e){error=getString(R.string.quality_play_failed);close();}}finishSettingsChoice(backAction);},backAction);}catch(Exception ignored){}}
+    private void chooseSpeed(Runnable backAction){float[] speeds={.5f,.75f,1f,1.25f,1.5f,2f};List<String> labels=new ArrayList<>();int selected=2;for(int i=0;i<speeds.length;i++){labels.add(speedLabel(speeds[i]));if(Math.abs(player.getPlaybackParameters().speed-speeds[i])<.01f)selected=i;}openSettings(getString(R.string.playback_speed),false,labels,selected,index->{player.setPlaybackSpeed(speeds[index]);finishSettingsChoice(backAction);},backAction);}
+    private void chooseTrack(int type,Runnable backAction){
         List<String> labels=new ArrayList<>();List<Tracks.Group> groups=new ArrayList<>();List<Integer> indices=new ArrayList<>();int selected=-1;
         if(type==C.TRACK_TYPE_TEXT){labels.add(getString(R.string.off));groups.add(null);indices.add(-1);if(trackOff(type))selected=0;}
         for(Tracks.Group group:player.getCurrentTracks().getGroups())if(group.getType()==type)for(int i=0;i<group.length;i++)if(group.isTrackSupported(i)){if(group.isTrackSelected(i)&&!player.getTrackSelectionParameters().disabledTrackTypes.contains(type))selected=labels.size();labels.add(trackLabel(group.getTrackFormat(i),i));groups.add(group);indices.add(i);}
         if(labels.isEmpty()){labels.add(getString(R.string.default_audio));groups.add(null);indices.add(-1);}
-        openSettings(getString(type==C.TRACK_TYPE_TEXT?R.string.subtitles:R.string.audio),false,labels,selected,index->{TrackSelectionParameters.Builder parameters=player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(type);Tracks.Group group=groups.get(index);parameters.setTrackTypeDisabled(type,type==C.TRACK_TYPE_TEXT&&group==null);if(group!=null){parameters.addOverride(new TrackSelectionOverride(group.getMediaTrackGroup(),indices.get(index)));String language=group.getTrackFormat(indices.get(index)).language;if(type==C.TRACK_TYPE_TEXT)parameters.setPreferredTextLanguage(language);else parameters.setPreferredAudioLanguage(language);}player.setTrackSelectionParameters(parameters.build());showSettings();});
+        openSettings(getString(type==C.TRACK_TYPE_TEXT?R.string.subtitles:R.string.audio),false,labels,selected,index->{TrackSelectionParameters.Builder parameters=player.getTrackSelectionParameters().buildUpon().clearOverridesOfType(type);Tracks.Group group=groups.get(index);parameters.setTrackTypeDisabled(type,type==C.TRACK_TYPE_TEXT&&group==null);if(group!=null){parameters.addOverride(new TrackSelectionOverride(group.getMediaTrackGroup(),indices.get(index)));String language=group.getTrackFormat(indices.get(index)).language;if(type==C.TRACK_TYPE_TEXT)parameters.setPreferredTextLanguage(language);else parameters.setPreferredAudioLanguage(language);}player.setTrackSelectionParameters(parameters.build());finishSettingsChoice(backAction);},backAction);
+    }
+    private void finishSettingsChoice(Runnable backAction) {
+        if (closing || settingsDialog == null) return;
+        if (backAction == null) settingsDialog.dismiss();
+        else backAction.run();
     }
     private void persist(){persist(true);}
     private void persist(boolean force){
@@ -164,9 +220,27 @@ public class PlayerActivity extends AppCompatActivity {
             if(force||player.isPlaying())websiteProgress.save(savedPosition,duration,force);
         }catch(Exception ignored){}
     }
-    private void close(){if(closing)return;closing=true;handler.removeCallbacks(showBuffering);persist();if(websiteProgress!=null)websiteProgress.finish();Intent result=new Intent();result.putExtra("position",savedPosition/1000.0);result.putExtra("duration",savedDuration);result.putExtra("ended",ended);if(error!=null)result.putExtra("error",error);if(settingsDialog!=null){settingsDialog.setOnDismissListener(null);settingsDialog.dismiss();settingsDialog=null;}if(session!=null){session.release();session=null;}if(player!=null){view.setPlayer(null);player.release();player=null;}setResult(RESULT_OK,result);finish();}
+    private void close(){if(closing)return;closing=true;handler.removeCallbacks(showBuffering);persist();if(websiteProgress!=null)websiteProgress.finish();Intent result=new Intent();result.putExtra("position",savedPosition/1000.0);result.putExtra("duration",savedDuration);result.putExtra("ended",ended);if(error!=null)result.putExtra("error",error);if(episodeDirection!=null)result.putExtra("episodeDirection",episodeDirection);if(settingsDialog!=null){settingsDialog.setOnDismissListener(null);settingsDialog.dismiss();settingsDialog=null;}if(session!=null){session.release();session=null;}if(player!=null){view.setPlayer(null);player.release();player=null;}setResult(RESULT_OK,result);finish();}
     @Override public boolean dispatchKeyEvent(KeyEvent event){
-        if(event.getKeyCode()==KeyEvent.KEYCODE_MENU){if(event.getAction()==KeyEvent.ACTION_UP)showSettings();return true;}
+        int key = event.getKeyCode();
+        if (key == KeyEvent.KEYCODE_MENU) {
+            if (event.getAction() == KeyEvent.ACTION_UP && view != null) {
+                settingsAnchor = view.findViewById(R.id.playback_settings);
+                showSettings();
+            }
+            return true;
+        }
+        if (key == revealKey) {
+            if (event.getAction() == KeyEvent.ACTION_UP) revealKey = KeyEvent.KEYCODE_UNKNOWN;
+            return true;
+        }
+        if (view != null && !view.isControllerFullyVisible() && event.getAction() == KeyEvent.ACTION_DOWN
+                && (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER
+                    || key == KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+            revealKey = key;
+            view.showController();
+            return true;
+        }
         if(view!=null&&timeBar!=null&&(event.getKeyCode()==KeyEvent.KEYCODE_DPAD_LEFT||event.getKeyCode()==KeyEvent.KEYCODE_DPAD_RIGHT)&&!view.isControllerFullyVisible()){view.showController();timeBar.requestFocus();return timeBar.dispatchKeyEvent(event);}
         return view!=null&&view.dispatchKeyEvent(event)||super.dispatchKeyEvent(event);
     }

@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config';
-import type { Plugin } from 'vite';
+import { loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { createRezkaProxy } from './scripts/rezkaProxy.ts';
 import { fileURLToPath } from 'node:url';
@@ -31,7 +31,14 @@ function localContentProxy():Plugin {
     server.middlewares.use('/api/rezka',createRezkaProxy());
   }};
 }
-export default defineConfig({plugins:[rezkaBrowser(),react(),localContentProxy()],
-  resolve:{alias:[{find:/^rezka\.js\//,replacement:rezkaRoot}]},
-  optimizeDeps:{exclude:['rezka.js'],include:['cheerio','buffer']},
-  ssr:{noExternal:['rezka.js']},server:{port:5173,strictPort:true},build:{target:'es2020'},test:{environment:'jsdom',include:['tests/**/*.test.ts']}});
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), ['VITE_TMDB_READ_ACCESS_TOKEN', 'TMDB_API_KEY']);
+  const tmdbCredential = env.VITE_TMDB_READ_ACCESS_TOKEN?.trim() || env.TMDB_API_KEY?.trim() || '';
+  return {
+    define:{__TMDB_DEFAULT_CREDENTIAL__:JSON.stringify(tmdbCredential)},
+    plugins:[rezkaBrowser(),react(),localContentProxy()],
+    resolve:{alias:[{find:/^rezka\.js\//,replacement:rezkaRoot}]},
+    optimizeDeps:{exclude:['rezka.js'],include:['cheerio','buffer']},
+    ssr:{noExternal:['rezka.js']},server:{port:5173,strictPort:true},build:{target:'es2020'},test:{environment:'jsdom',include:['tests/**/*.test.ts']}
+  };
+});

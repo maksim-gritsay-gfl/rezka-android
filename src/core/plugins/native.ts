@@ -2,12 +2,12 @@ import type { ProgressTarget } from '../rezkaProgress';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { Download, Item, Selection, Source, WatchRecord } from '../types/types.ts';
 export const isNative = Capacitor.isNativePlatform();
-export interface NativePlayback { position: number; duration: number; ended: boolean; error?: string }
+export interface NativePlayback { position: number; duration: number; ended: boolean; error?: string; episodeDirection?: 'previous' | 'next' }
 export const TV = registerPlugin<{
   account(options:{url:string;action:'status'|'login'|'logout';body?:string}):Promise<{signedIn:boolean;challenge?:boolean}>;
   request(options: { url: string; method: string; body?: string; referer?: string; timeout?:number }): Promise<{text:string;url:string;status:number}>;
   rating(options:{url:string}):Promise<{rating:string|null}>;
-  play(options: { source: Source; quality: string; position: number; record: WatchRecord; progressTarget?: ProgressTarget; testDurationSeconds?: number }): Promise<NativePlayback>;
+  play(options: { source: Source; quality: string; position: number; record: WatchRecord; progressTarget?: ProgressTarget; testDurationSeconds?: number; heading?: {title: string; metadata: string}; hasPreviousEpisode?: boolean; hasNextEpisode?: boolean }): Promise<NativePlayback>;
   debugStatus(): Promise<{enabled:boolean}>;
   saveTestReport(options:{report:string}): Promise<void>;
   exit(): Promise<void>;

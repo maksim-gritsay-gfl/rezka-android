@@ -1,4 +1,4 @@
-import { episodeNumbers, parseEpisodeMarker, type EpisodeMarker } from './episodeMarkers';
+import { episodeNumbers, markerKey, parseEpisodeMarker, type EpisodeMarker } from './episodeMarkers';
 import type { Movie, MovieDetails, PersonDetails } from 'rezka.js/types';
 import { t } from './i18n';
 import * as cheerio from 'cheerio';
@@ -62,8 +62,14 @@ export function parseCatalogue(html: string, base: string, page=1, movies?: Movi
   const hasNext=$('.b-navigation a').toArray().some(n=> Number($(n).text())>page||($(n).attr('href')||'').includes(`/page/${page+1}/`)||($(n).attr('href')||'').includes(`page=${page+1}`));
   return {items,hasNext,categories};
 }
-export function parseSeasons(seasonsHTML: string, episodesHTML=seasonsHTML): Season[] {
+export function parseSeasons(seasonsHTML: string, episodesHTML=seasonsHTML, schedule: EpisodeSchedule[] = []): Season[] {
   const $=cheerio.load(seasonsHTML), e$=cheerio.load(episodesHTML);
+  const titles = new Map<string, string>();
+  for (const { rows } of schedule) {
+    for (const { seasonId, episodeId, title } of rows) {
+      if (seasonId && episodeId && title.trim()) titles.set(markerKey(seasonId, episodeId), title.trim());
+    }
+  }
   const seasons: Season[]=$('.b-simple_season__item').toArray().flatMap(n=>$(n).attr('data-tab_id')?[{id:$(n).attr('data-tab_id')!,title:$(n).text().trim(),episodes:[]}]:[]);
   for(const n of e$('.b-simple_episode__item').toArray()) {
     const node=e$(n), id=node.attr('data-episode_id');if(!id)continue;
@@ -71,7 +77,7 @@ export function parseSeasons(seasonsHTML: string, episodesHTML=seasonsHTML): Sea
     if(!season)continue;
     if(!seasons.some(s=>s.id===season))seasons.push({id:season,title:`Season ${season}`,episodes:[]});
     const target=seasons.find(s=>s.id===season)!;
-    if(!target.episodes.some(e=>e.id===id))target.episodes.push({id,title:node.text().trim(),season});
+    if(!target.episodes.some(e=>e.id===id))target.episodes.push({id,title:titles.get(markerKey(season,id))||node.text().trim(),season});
   }
   return seasons;
 }
@@ -105,7 +111,7 @@ export function parseDetails(html: string, base: string, item: Item, movie?: Mov
     year:Number(information['Дата выхода']?.match(/\b((?:19|20)\d{2})\b/)?.[1])||item.year,
     duration:movie?.duration||Number(information['Время']?.match(/\d+/)?.[0])||item.duration,
     genre:genres.join(', ')||item.genre,rating:text('.b-post__info_rates.imdb .bold')||undefined,
-    countries:countries.length?countries:item.countries,translators,seasons:parseSeasons(html),isSeries:html.includes('initCDNSeriesEvents')||$('.b-simple_season__item').length>0,
+    countries:countries.length?countries:item.countries,translators,seasons:parseSeasons(html,html,schedule),isSeries:html.includes('initCDNSeriesEvents')||$('.b-simple_season__item').length>0,
     rezkaID:args[0]?.match(/^\d+$/)?.[0]||item.id,ratings,
     actors:people($,'actor',base),directors:people($,'director',base),collections:links($,'tr td a[href*="/collections/"]',base),rankings:links($,'tr td a[href*="/best/"]',base),information,
     franchiseTitle:text('.b-post__franchise_link_title'),franchise:$('.b-post__partcontent_item').toArray().flatMap(n=>{const row=$(n),a=row.find('.td.title a').first(),url=resolve(a.attr('href'),base);return url?[{name:a.text().trim(),url,year:row.find('.td.year').text().trim(),rating:row.find('.td.rating i').text().trim()}]:[];}),schedule,episodeMarkers};
@@ -114,6 +120,31 @@ export function parseDetails(html: string, base: string, item: Item, movie?: Mov
 export function parseCollections(html: string, base: string) {
   const $=document(html,base);
   return $('.b-content__collections_item').toArray().flatMap(n=>{const card=$(n),url=resolve(card.attr('data-url')||card.find('a').attr('href'),base);return url?[{name:card.find('.title').text().trim(),url,image:image($,card,base),count:card.find('.num').text().trim()}]:[];});
+}
+export function parseWatchLaterFolders(html: string, base: string): string[] {
+  const $ = document(html, base);
+  const names = new Set(['watch later', 'later', 'смотреть позже', 'посмотреть позже', 'посмотрю позже',
+    'позже', 'дивитися пізніше', 'переглянути пізніше', 'подивитися пізніше', 'подивлюся пізніше', 'пізніше']);
+  const folders = $('.b-favorites_content__cats_list_link').toArray().flatMap(link => {
+    const name = $(link).find('.name').text().trim().replace(/\s+/g, ' ').toLowerCase();
+    const href = resolve($(link).attr('href'), base);
+    const url = href ? new URL(href) : undefined;
+    const id = url?.origin === new URL(base).origin ? url.pathname.match(/^\/favorites\/([1-9]\d*)\/?$/)?.[1] : undefined;
+    return id ? [{id, name}] : [];
+  });
+  const exact = folders.filter(folder => names.has(folder.name));
+  const alternatives = new Set(['want to watch', 'хочу посмотреть', 'буду смотреть', 'хочу подивитися', 'буду дивитися']);
+  return [...new Set((exact.length ? exact : folders.filter(folder => alternatives.has(folder.name))).map(folder => folder.id))];
+}
+
+export function parseBookmarkMembership(html: string, base: string) {
+  const $ = document(html, base);
+  const holder = $('#user-favorites-holder');
+  if (!holder.length) return undefined;
+  return {
+    postId: holder.attr('data-post_id'),
+    folderIds: new Set(holder.find('.user-fav-check[checked]').toArray().map(input => $(input).attr('value')))
+  };
 }
 export function parseCollectionPage(html:string,base:string,page=1){
   const $=document(html,base);

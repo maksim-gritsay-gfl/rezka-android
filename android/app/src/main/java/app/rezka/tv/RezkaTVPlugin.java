@@ -161,7 +161,9 @@ public class RezkaTVPlugin extends Plugin {
     }
     private void playResult(PluginCall call,ActivityResult result) {
         if(call==null)return;
-        Intent data=result.getData();if((getContext().getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)android.util.Log.d("RezkaPlayer","result method="+call.getMethodName()+" data="+(data!=null)+" position="+(data==null?0:data.getDoubleExtra("position",0))+" duration="+(data==null?0:data.getDoubleExtra("duration",0)));JSObject response=new JSObject();response.put("position",data==null?0:data.getDoubleExtra("position",0));response.put("duration",data==null?0:data.getDoubleExtra("duration",0));response.put("ended",data!=null&&data.getBooleanExtra("ended",false));if(data!=null&&data.hasExtra("error"))response.put("error",data.getStringExtra("error"));call.resolve(response);
+        Intent data=result.getData();if((getContext().getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0)android.util.Log.d("RezkaPlayer","result method="+call.getMethodName()+" data="+(data!=null)+" position="+(data==null?0:data.getDoubleExtra("position",0))+" duration="+(data==null?0:data.getDoubleExtra("duration",0)));JSObject response=new JSObject();response.put("position",data==null?0:data.getDoubleExtra("position",0));response.put("duration",data==null?0:data.getDoubleExtra("duration",0));response.put("ended",data!=null&&data.getBooleanExtra("ended",false));if(data!=null&&data.hasExtra("error"))response.put("error",data.getStringExtra("error"));
+        if (data != null && data.hasExtra("episodeDirection")) response.put("episodeDirection", data.getStringExtra("episodeDirection"));
+        call.resolve(response);
     }
     @PluginMethod public void drainProgress(PluginCall call) {
         var prefs=getContext().getSharedPreferences("rezka-progress",0);JSArray records=new JSArray();

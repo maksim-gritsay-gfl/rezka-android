@@ -11,6 +11,10 @@
     <!-- Player -->
     <string name="loading_video">Loading video</string>
     <string name="back_to_title">Back to title</string>
+    <string name="previous_episode">Previous episode</string>
+    <string name="next_episode">Next episode</string>
+    <string name="playback_hq" translatable="false">HQ</string>
+    <string name="playback_time_separator" translatable="false">/</string>
     <string name="playback_settings">Playback settings</string>
     <string name="video_quality">Video quality</string>
     <string name="audio">Audio</string>

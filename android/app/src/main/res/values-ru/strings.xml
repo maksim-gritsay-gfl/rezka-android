@@ -7,6 +7,8 @@
     <!-- Player -->
     <string name="loading_video">Загрузка видео</string>
     <string name="back_to_title">К описанию</string>
+    <string name="previous_episode">Предыдущая серия</string>
+    <string name="next_episode">Следующая серия</string>
     <string name="playback_settings">Настройки воспроизведения</string>
     <string name="video_quality">Качество видео</string>
     <string name="audio">Озвучка</string>

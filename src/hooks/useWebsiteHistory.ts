@@ -12,8 +12,9 @@ export function useWebsiteHistory(source:ContentSource,playing:boolean,state:Sav
   inPlayer.current=playing;
   const current=useRef(cache);
   current.current=cache;
-  const request=useRef<()=>void>(()=>{});
-  const refresh=useCallback(()=>request.current(),[]);
+  const request=useRef<(afterExit?:boolean)=>void>(()=>{});
+  const refresh=useCallback(()=>request.current(true),[]);
+  const refreshOnOpen=useCallback(()=>request.current(),[]);
   useEffect(()=>{
     if(mode!=='live')return;
     let active=true, pending=false, queued=false;
@@ -39,7 +40,7 @@ export function useWebsiteHistory(source:ContentSource,playing:boolean,state:Sav
         if(active&&queued){queued=false;void load(true);}
       }
     };
-    request.current=()=>void load(true);
+    request.current=afterExit=>void load(afterExit);
     void load();
     // Returning from native playback has its own notification after the final POST.
     let hiddenForPlayer=false;
@@ -57,5 +58,5 @@ export function useWebsiteHistory(source:ContentSource,playing:boolean,state:Sav
     };
   },[source,mode,mirror,commit,refresh]);
 
-  return {rows:mode==='live'&&verified===source?cache?.rows||[]:[],failed:mode==='live'&&failed,refresh};
+  return {rows:mode==='live'&&verified===source?cache?.rows||[]:[],failed:mode==='live'&&failed,refresh,refreshOnOpen};
 }
